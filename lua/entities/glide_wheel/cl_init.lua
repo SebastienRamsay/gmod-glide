@@ -39,6 +39,8 @@ local GetVolume = Glide.Config.GetVolume
 function ENT:ProcessSound( vehicle, id, surfaceId, soundSet, altSurface, volume, pitch, selfTbl, vehicleTbl )
     if not selfTbl.GetSoundsEnabled( self ) then return end
 
+    volume = volume * GetVolume( "wheelVolume" )
+
     local path = IsString( soundSet ) and soundSet or (
         vehicleTbl:OverrideWheelSound( vehicle, id, surfaceId ) or soundSet[surfaceId] )
     local snd = selfTbl.sounds[id]

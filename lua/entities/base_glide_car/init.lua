@@ -201,7 +201,9 @@ end
 function ENT:TurnOn()
     BaseClass.TurnOn( self )
 
-    self:SetGear( 0 )
+    if not self.inputManualShift then
+        self:SetGear( 0 )
+    end
     self:SetFlywheelRPM( 0 )
 end
 
@@ -209,7 +211,10 @@ end
 function ENT:TurnOff()
     BaseClass.TurnOff( self )
 
-    self:SetGear( 0 )
+    self:SetIsHonking( false )
+    if not self.inputManualShift then
+        self:SetGear( 0 )
+    end
     self.startupTimer = nil
 
     self.clutch = 1

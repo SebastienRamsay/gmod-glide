@@ -61,7 +61,7 @@ local lightState = {
     signal_right = false
 }
 
-local colorHeadlight = Color( 255, 255, 255 )
+local colorHeadlight = Color(255, 241, 224)
 
 --- Draw sprites depending on which type of lights are active.
 function ENT:UpdateLights( selfTbl )

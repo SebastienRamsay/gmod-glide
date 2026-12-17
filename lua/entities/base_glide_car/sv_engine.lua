@@ -184,7 +184,24 @@ end
 
 local Clamp = math.Clamp
 
+function ENT:Stall()
+    self:SetEngineRPM(0)
+    self:SetFlywheelRPM(0)
+    self:TurnOff()
+end
+
+function ENT:GrindTransmission()
+    self:SetGear( 0 )
+    self:SetIsGrindingTransmission( true )
+end
+
 function ENT:SwitchGear( index, cooldown )
+
+    if self.inputManualShift then
+        self:SwitchGearManual( index, cooldown )
+        return
+    end
+
     if self:GetGear() == index then return end
 
     index = Clamp( index, self.minGear, self.maxGear )
@@ -192,6 +209,25 @@ function ENT:SwitchGear( index, cooldown )
 
     self.switchCD = cooldown * ( index == 1 and 0 or ( self:GetFastTransmission() and 0.5 or 1 ) )
     self.clutch = 1
+    self:SetGear( index )
+end
+
+function ENT:SwitchGearManual( index, cooldown )
+    -- if self:GetGear() == index then return end
+
+    if index ~= 0 and self:GetInputFloat( 1, "clutch", selfTbl ) < 0.9 and self:GetEngineRPM() ~= 0 then
+        self:GrindTransmission()
+
+        return -- Don't change gears
+    end
+
+    -- ensure we are switching to a gear we have
+    index = Clamp( index, self.minGear, self.maxGear )
+    cooldown = cooldown or self.switchBaseDelay
+
+    cooldown = cooldown * 0.5
+
+    self.switchCD = cooldown * ( index == 1 and 0 or ( self:GetFastTransmission() and 0.5 or 1 ) )
     self:SetGear( index )
 end
 
@@ -264,6 +300,32 @@ end
 local inputThrottle, inputBrake, inputHandbrake
 
 function ENT:EngineClutch( dt, selfTbl )
+
+    if selfTbl.inputManualShift then
+
+        -- Is the gear switch on cooldown?
+        if selfTbl.switchCD > 0 then
+            selfTbl.switchCD = selfTbl.switchCD - dt
+        end
+
+        local inputClutch = self:GetInputFloat( 1, "clutch", selfTbl )
+
+        if inputClutch > 0.9 then -- clutch is in
+            self:SetIsGrindingTransmission( false ) -- stop grinding
+        elseif self:GetGear() ~= 0 then -- Clutch is in contact with flywheel - not in neutral
+            -- Is the gear switch on cooldown?
+            if selfTbl.switchCD > 0 then
+                self:GrindTransmission()
+            end
+        end
+
+        if self:GetIsGrindingTransmission() then
+            return 1 -- Gears don't engage while grinding
+        end
+
+        return inputClutch
+    end
+
     -- Is the gear switch on cooldown?
     if selfTbl.switchCD > 0 then
         selfTbl.switchCD = selfTbl.switchCD - dt
@@ -321,7 +383,9 @@ function ENT:EngineThink( dt, selfTbl )
         end
 
     elseif selfTbl.burnout > 0 then
-        self:SwitchGear( 1, 0 )
+        if not selfTbl.inputManualShift then
+            self:SwitchGear( 1, 0 )
+        end
 
         if inputThrottle < 0.1 or inputBrake < 0.1 then
             selfTbl.burnout = 0
@@ -352,8 +416,24 @@ function ENT:EngineThink( dt, selfTbl )
     -- Handle auto-clutch
     local clutch = amphibiousMode and 1 or self:EngineClutch( dt, selfTbl )
 
+    if selfTbl.inputManualShift and self:GetGear() ~= 0 then
+        if clutch < 0.9 and rpm < minRPM - 75 then
+            self:Stall()
+        end
+
+        -- if inputHandbrake and clutch < 0.9 then
+        --     self:Stall()
+        -- end
+    end
+
+    local manualCheck = true
+
+    if selfTbl.inputManualShift and self:GetGear() ~= 1 then
+        manualCheck = false
+    end
+
     -- Do a burnout when holding down the throttle and brake inputs
-    if inputThrottle > 0.1 and inputBrake > 0.1 and Abs( selfTbl.forwardSpeed ) < 50 then
+    if manualCheck and inputThrottle > 0.1 and inputBrake > 0.1 and Abs( selfTbl.forwardSpeed ) < 50 then
         selfTbl.burnout = Approach( selfTbl.burnout, 1, dt * 2 )
 
         clutch = 0
@@ -398,6 +478,7 @@ function ENT:EngineThink( dt, selfTbl )
         -- Automatically apply brakes when not accelerating, on the ground,
         -- with low engine RPM, while on first gear or reverse gear.
         if
+            not selfTbl.inputManualShift and
             ( gear == -1 or gear == 1 ) and
             inputThrottle < 0.05 and
             inputBrake < 0.1 and
@@ -414,8 +495,13 @@ function ENT:EngineThink( dt, selfTbl )
         selfTbl.rearTractionMult = 1
     end
 
-    clutch = Approach( selfTbl.clutch, clutch, dt * ( ( gear < 2 and inputThrottle > 0.1 ) and 6 or 2 ) )
-    selfTbl.clutch = clutch
+    if selfTbl.inputManualShift then
+        selfTbl.clutch = clutch  -- use pedal directly
+    else
+        clutch = Approach( selfTbl.clutch, clutch, dt * ( ( gear < 2 and inputThrottle > 0.1 ) and 6 or 2 ) )
+        selfTbl.clutch = clutch
+    end
+    clutch = selfTbl.clutch
 
     local isRedlining = false
     local transmissionRPM = 0
@@ -425,18 +511,31 @@ function ENT:EngineThink( dt, selfTbl )
     if gear ~= 0 then
         transmissionRPM = self:TransmissionToEngineRPM( gear, selfTbl )
         transmissionRPM = gear < 0 and -transmissionRPM or transmissionRPM
-        rpm = ( rpm * clutch ) + ( Max( 0, transmissionRPM ) * ( 1 - clutch ) )
+
+        if selfTbl.inputManualShift then
+            local engage = 1 - clutch
+            local target = Max( 0, transmissionRPM )
+            -- higher number = grabs harder, pulls revs down faster
+            rpm = rpm + ( target - rpm ) * Clamp( engage * dt * 8, 0, 1 )
+        else
+            rpm = ( rpm * clutch ) + ( Max( 0, transmissionRPM ) * ( 1 - clutch ) )
+        end
     end
 
     local throttle = self:GetEngineThrottle()
+    local extraTorque = 0
+    if self:GetGear() ~= 0 and self:GetInputFloat( 1, "clutch", selfTbl ) < 0.9 and rpm < minRPM + 200 then
+        extraTorque = 2000
+    end
+
     local gearTorque = self:GetTransmissionTorque( gear, self:GetMinRPMTorque(), self:GetMaxRPMTorque() )
-    local availableTorque = gearTorque * throttle
+    local availableTorque = gearTorque * throttle + extraTorque
 
     -- Simulate engine braking
     if transmissionRPM < 0 then
         -- The vehicle is moving against the current gear, do some hard engine braking.
         availableTorque = availableTorque + gearTorque * 2
-    else
+    elseif rpm > minRPM + 500 then
         -- The vehicle is coasting, apply a custom engine brake torque.
         local engineBrakeTorque = self:GetTransmissionTorque( gear, selfTbl.engineBrakeTorque, selfTbl.engineBrakeTorque )
         availableTorque = availableTorque - engineBrakeTorque * ( 1 - throttle ) * 0.5
@@ -492,6 +591,16 @@ function ENT:EngineThink( dt, selfTbl )
 
     selfTbl.availableFrontTorque = availableTorque * front
     selfTbl.availableRearTorque = availableTorque * rear
+
+    -- A sleeping physics object never runs PhysicsSimulate, so wheel forces are never applied.
+    -- Wake it whenever the drivetrain is trying to move the car.
+    if Abs( availableTorque ) > 1 or inputThrottle > 0.05 then
+        local phys = self:GetPhysicsObject()
+
+        if IsValid( phys ) and phys:IsAsleep() then
+            self:AwakePhysics()
+        end
+    end
 
     if not amphibiousMode then
         -- Accelerate the engine flywheel and update network variables

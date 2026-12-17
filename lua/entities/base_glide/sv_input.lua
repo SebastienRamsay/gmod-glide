@@ -55,6 +55,7 @@ do
     local BOOL_TO_FLOAT = {
         ["accelerate"] = { "", "accelerate" },
         ["brake"] = { "", "brake" },
+        ["clutch"] = { "", "clutch" },
         ["steer"] = { "steer_left", "steer_right" },
         ["pitch"] = { "pitch_up", "pitch_down" },
         ["roll"] = { "roll_left", "roll_right" },

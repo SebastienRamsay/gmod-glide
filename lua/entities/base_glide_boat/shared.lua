@@ -20,6 +20,7 @@ function ENT:SetupDataTables()
     self:NetworkVar( "Float", "EngineThrottle" )
     self:NetworkVar( "Float", "EnginePower" )
     self:NetworkVar( "Bool", "IsHonking" )
+    self:NetworkVar( "Bool", "IsGrindingTransmission" )
 end
 
 --- Implement this base class function.

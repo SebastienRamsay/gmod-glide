@@ -88,6 +88,7 @@ Glide.AddInputAction( "land_controls", "steer_left", KEY_A )
 Glide.AddInputAction( "land_controls", "steer_right", KEY_D )
 Glide.AddInputAction( "land_controls", "accelerate", KEY_W )
 Glide.AddInputAction( "land_controls", "brake", KEY_S )
+Glide.AddInputAction( "land_controls", "clutch", KEY_LALT )
 
 Glide.AddInputAction( "land_controls", "handbrake", KEY_SPACE )
 Glide.AddInputAction( "land_controls", "throttle_modifier", KEY_LSHIFT )
@@ -105,6 +106,13 @@ Glide.AddInputAction( "land_controls", "signal_right", KEY_RIGHT )
 Glide.AddInputAction( "land_controls", "shift_up", KEY_F )
 Glide.AddInputAction( "land_controls", "shift_down", KEY_G )
 Glide.AddInputAction( "land_controls", "shift_neutral", KEY_N )
+Glide.AddInputAction( "land_controls", "shift_reverse", KEY_V )
+Glide.AddInputAction( "land_controls", "shift_1", KEY_PAD_1 )
+Glide.AddInputAction( "land_controls", "shift_2", KEY_PAD_2 )
+Glide.AddInputAction( "land_controls", "shift_3", KEY_PAD_3 )
+Glide.AddInputAction( "land_controls", "shift_4", KEY_PAD_4 )
+Glide.AddInputAction( "land_controls", "shift_5", KEY_PAD_5 )
+Glide.AddInputAction( "land_controls", "shift_6", KEY_PAD_6 )
 
 --[[
     Inputs that only apply to aircraft vehicle types

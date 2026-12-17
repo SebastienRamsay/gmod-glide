@@ -142,6 +142,25 @@ function ENT:OnUpdateSounds()
         end
     end
 
+    if self:GetIsGrindingTransmission() then
+        local volume = GetVolume( "carVolume" )
+
+        if sounds.grind then
+            sounds.grind:ChangeVolume( volume )
+        else
+            local snd = self:CreateLoopingSound( "grind", "ramsay/transmission-grind.wav", 85, self )
+            snd:PlayEx( volume, 100 )
+        end
+
+    elseif sounds.grind then
+        if sounds.grind:GetVolume() > 0 then
+            sounds.grind:ChangeVolume( sounds.grind:GetVolume() - dt * 8 )
+        else
+            sounds.grind:Stop()
+            sounds.grind = nil
+        end
+    end
+
     if isSirenEnabled and not isHonking then
         if sounds.siren then
             sounds.siren:ChangeVolume( self.SirenVolume * GetVolume( "hornVolume" ) )

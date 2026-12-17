@@ -261,12 +261,25 @@ function ENT:OnSeatInput( seatIndex, action, pressed )
 
     if action == "shift_up" then
         self:SwitchGear( self:GetGear() + 1 )
-
     elseif action == "shift_down" then
         self:SwitchGear( self:GetGear() - 1 )
 
     elseif action == "shift_neutral" then
         self:SwitchGear( 0 )
+    elseif action == "shift_reverse" then
+        self:SwitchGear( -1 )
+    elseif action == "shift_1" then
+        self:SwitchGear( 1 )
+    elseif action == "shift_2" then
+        self:SwitchGear( 2 )
+    elseif action == "shift_3" then
+        self:SwitchGear( 3 )
+    elseif action == "shift_4" then
+        self:SwitchGear( 4 )
+    elseif action == "shift_5" then
+        self:SwitchGear( 5 )
+    elseif action == "shift_6" then
+        self:SwitchGear( 6 )
     end
 end
 

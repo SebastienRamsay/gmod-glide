@@ -9,7 +9,14 @@ TOOL.Information = {
 
 TOOL.ClientConVar = {
     gearlist = "-1=2.5,1=2.8,2=1.7,3=1.2,4=0.9,5=0.75,6=0.7",
-    type = 0
+    type = 0,
+
+    -- Differential settings. See Glide.DIFFERENTIAL_DEFAULTS for why each type
+    -- starts with the values it does.
+    diff_type = 0,
+    diff_lockup = 0.35,
+    diff_transfer = 0.45,
+    diff_preload = 300
 }
 
 -- Labels for Glide.TRANSMISSION_TYPE
@@ -17,6 +24,14 @@ local TRANSMISSION_TYPES = {
     { value = 0, label = "#tool.glide_transmission_editor.type.auto" },
     { value = 1, label = "#tool.glide_transmission_editor.type.manual" },
     { value = 2, label = "#tool.glide_transmission_editor.type.sequential" }
+}
+
+-- Labels for Glide.DIFFERENTIAL_TYPE
+local DIFFERENTIAL_TYPES = {
+    { value = 0, label = "#tool.glide_transmission_editor.diff_type.open" },
+    { value = 1, label = "#tool.glide_transmission_editor.diff_type.limited_slip" },
+    { value = 2, label = "#tool.glide_transmission_editor.diff_type.locked" },
+    { value = 3, label = "#tool.glide_transmission_editor.diff_type.welded" }
 }
 
 -- Use custom logic to handle parsing/stringifying the gear list
@@ -108,6 +123,23 @@ function TOOL:LeftClick( trace )
 
         vehicle:SetTransmissionType( transmissionType )
 
+        -- Same goes for the differential. Only cars have one: boats, tanks and
+        -- motorcycles put their power on the ground some other way.
+        if vehicle.SetupDifferential then
+            local defaultDiffType = vehicle.DifferentialType or Glide.DIFFERENTIAL_TYPE.OPEN
+            local differentialType = math.Round( self:GetClientNumber( "diff_type", defaultDiffType ) )
+
+            if not Glide.IsValidDifferentialType( differentialType ) then
+                differentialType = defaultDiffType
+            end
+
+            vehicle:SetupDifferential( differentialType, {
+                lockup = self:GetClientNumber( "diff_lockup" ),
+                transfer = self:GetClientNumber( "diff_transfer" ),
+                preload = self:GetClientNumber( "diff_preload" )
+            } )
+        end
+
         local data = self:GetClientInfo( "gearlist" )
         data = StringToGearList( data )
         return ApplyTransmissionData( self:GetOwner(), vehicle, data )
@@ -121,10 +153,28 @@ function TOOL:RightClick( trace )
     if not vehicle then return false end
 
     if SERVER then
+        local owner = self:GetOwner()
         local gears = vehicle:GetGearList()
         gears = GearListToString( gears )
-        self:GetOwner():ConCommand( "glide_transmission_editor_gearlist " .. gears )
-        self:GetOwner():ConCommand( "glide_transmission_editor_type " .. vehicle:GetTransmissionType() )
+
+        owner:ConCommand( "glide_transmission_editor_gearlist " .. gears )
+
+        if vehicle.GetDifferentialType then
+            owner:ConCommand( "glide_transmission_editor_diff_lockup " .. vehicle:GetDifferentialLockup() )
+            owner:ConCommand( "glide_transmission_editor_diff_transfer " .. vehicle:GetDifferentialTransfer() )
+            owner:ConCommand( "glide_transmission_editor_diff_preload " .. vehicle:GetDifferentialPreload() )
+        end
+
+        owner:ConCommand( "glide_transmission_editor_type " .. vehicle:GetTransmissionType() )
+
+        if vehicle.GetDifferentialType then
+            owner:ConCommand( "glide_transmission_editor_diff_type " .. vehicle:GetDifferentialType() )
+        end
+
+        -- Rebuild the tool panel with whatever was just copied. Only needed
+        -- because a cvar that ends up with the value it already had doesn't
+        -- tell the panel anything changed.
+        owner:ConCommand( "glide_transmission_editor_refresh" )
     end
 
     return true
@@ -142,12 +192,52 @@ function TOOL:Reload( trace )
         local defaultType = vehicle.TransmissionType or Glide.TRANSMISSION_TYPE.AUTOMATIC
         vehicle:SetTransmissionType( defaultType )
         self:GetOwner():ConCommand( "glide_transmission_editor_type " .. defaultType )
+
+        -- ...and the differential
+        if vehicle.SetupDifferential then
+            local defaultDiffType = vehicle.DifferentialType or Glide.DIFFERENTIAL_TYPE.OPEN
+            local defaults = Glide.GetDifferentialDefaults( defaultDiffType )
+
+            vehicle:SetupDifferential( defaultDiffType )
+
+            local owner = self:GetOwner()
+            owner:ConCommand( "glide_transmission_editor_diff_lockup " .. defaults.lockup )
+            owner:ConCommand( "glide_transmission_editor_diff_transfer " .. defaults.transfer )
+            owner:ConCommand( "glide_transmission_editor_diff_preload " .. defaults.preload )
+            owner:ConCommand( "glide_transmission_editor_diff_type " .. defaultDiffType )
+            owner:ConCommand( "glide_transmission_editor_refresh" )
+        end
     end
 
     return true
 end
 
 if not CLIENT then return end
+
+-- The differential tuning sliders, and the convars they are bound to
+local DIFF_TUNING_CVARS = {
+    lockup = "glide_transmission_editor_diff_lockup",
+    transfer = "glide_transmission_editor_diff_transfer",
+    preload = "glide_transmission_editor_diff_preload"
+}
+
+--- Move the differential tuning sliders to `tuning`, then rebuild the panel so
+--- the sliders show the new values.
+local function SetDiffTuningCvars( tuning )
+    Glide._isChangingTransmissionToolCvar = true
+
+    for key, cvarName in pairs( DIFF_TUNING_CVARS ) do
+        local cvar = GetConVar( cvarName )
+
+        if cvar then
+            cvar:SetFloat( tuning[key] )
+        end
+    end
+
+    Glide._isChangingTransmissionToolCvar = nil
+
+    Glide.RefreshTransmissionToolPanel()
+end
 
 function Glide.RefreshTransmissionToolPanel()
     local panel = Glide.transmissionToolPanel
@@ -190,6 +280,75 @@ function Glide.RefreshTransmissionToolPanel()
         cvarType:SetInt( value )
         Glide._isChangingTransmissionToolCvar = nil
     end
+
+    panel:Help( "#tool.glide_transmission_editor.diff_header" )
+
+    -- Which differential this vehicle has. Like the gearbox, drivers cannot
+    -- pick this themselves, so it is a property of the vehicle.
+    local cvarDiffType = GetConVar( "glide_transmission_editor_diff_type" )
+    local currentDiffType = cvarDiffType and cvarDiffType:GetInt() or 0
+
+    local rowDiffType = vgui.Create( "DPanel", panel )
+    rowDiffType:SetTall( 30 )
+    rowDiffType:SetPaintBackground( false )
+    rowDiffType:Dock( TOP )
+    panel:AddItem( rowDiffType )
+
+    local labelDiffType = vgui.Create( "DLabel", rowDiffType )
+    labelDiffType:SetText( "#tool.glide_transmission_editor.diff" )
+    labelDiffType:Dock( LEFT )
+    labelDiffType:DockMargin( 6, 7, 0, 0 )
+
+    local comboDiffType = vgui.Create( "DComboBox", rowDiffType )
+    comboDiffType:Dock( RIGHT )
+    comboDiffType:SetWide( 140 )
+    comboDiffType:DockMargin( 0, 4, 6, 0 )
+
+    for _, diffData in ipairs( DIFFERENTIAL_TYPES ) do
+        comboDiffType:AddChoice( language.GetPhrase( diffData.label ), diffData.value, diffData.value == currentDiffType )
+    end
+
+    local currentDiffData = DIFFERENTIAL_TYPES[currentDiffType + 1] or DIFFERENTIAL_TYPES[1]
+    comboDiffType:SetValue( language.GetPhrase( currentDiffData.label ) )
+
+    comboDiffType.OnSelect = function( _, _, _, value )
+        if not cvarDiffType or cvarDiffType:GetInt() == value then return end
+
+        Glide._isChangingTransmissionToolCvar = true
+        cvarDiffType:SetInt( value )
+        Glide._isChangingTransmissionToolCvar = nil
+
+        -- Every differential type comes with a clutch pack set up for it, so
+        -- the sliders below move to the values this type starts with. They can
+        -- be fine tuned from there.
+        SetDiffTuningCvars( Glide.GetDifferentialDefaults( value ) )
+    end
+
+    panel:Help( "#tool.glide_transmission_editor.diff_desc" )
+
+    -- How much this differential fights the two wheels of an axle spinning at
+    -- different speeds
+    local function AddDiffSlider( label, desc, cvarName, min, max, decimals )
+        local slider = vgui.Create( "DNumSlider", panel )
+        slider:Dock( TOP )
+        slider:SetTall( 28 )
+        slider:SetMin( min )
+        slider:SetMax( max )
+        slider:SetDecimals( decimals )
+        slider:SetText( label )
+        slider:SetConVar( cvarName )
+        slider:SetTooltip( language.GetPhrase( desc ) )
+
+        slider.Label:SetColor( Color( 255, 255, 255 ) )
+        slider.TextArea:SetTextColor( Color( 255, 255, 255 ) )
+        panel:AddItem( slider )
+
+        return slider
+    end
+
+    AddDiffSlider( "#tool.glide_transmission_editor.diff_lockup", "#tool.glide_transmission_editor.diff_lockup_desc", DIFF_TUNING_CVARS.lockup, 0, 1, 2 )
+    AddDiffSlider( "#tool.glide_transmission_editor.diff_transfer", "#tool.glide_transmission_editor.diff_transfer_desc", DIFF_TUNING_CVARS.transfer, 0, 1, 2 )
+    AddDiffSlider( "#tool.glide_transmission_editor.diff_preload", "#tool.glide_transmission_editor.diff_preload_desc", DIFF_TUNING_CVARS.preload, 0, Glide.MAX_DIFFERENTIAL_PRELOAD, 0 )
 
     local cvarData = GetConVar( "glide_transmission_editor_gearlist" )
     if not cvarData then return end
@@ -345,3 +504,16 @@ cvars.AddChangeCallback( "glide_transmission_editor_type", function()
         Glide.RefreshTransmissionToolPanel()
     end
 end, "refresh_transmission_type" )
+
+cvars.AddChangeCallback( "glide_transmission_editor_diff_type", function()
+    -- Ignore changes done by the tool panel's own combo box
+    if not Glide._isChangingTransmissionToolCvar then
+        Glide.RefreshTransmissionToolPanel()
+    end
+end, "refresh_transmission_diff_type" )
+
+-- Used by the server after it has copied a vehicle's settings into the tool's
+-- client cvars, so the panel always shows what was just copied
+concommand.Add( "glide_transmission_editor_refresh", function()
+    Glide.RefreshTransmissionToolPanel()
+end )

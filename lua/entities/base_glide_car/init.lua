@@ -5,6 +5,7 @@ DEFINE_BASECLASS( "base_glide" )
 
 include( "shared.lua" )
 include( "sv_engine.lua" )
+include( "sv_differential.lua" )
 
 duplicator.RegisterEntityClass( "base_glide_car", Glide.VehicleFactory, "Data" )
 
@@ -31,6 +32,10 @@ function ENT:OnPostInitialize()
     -- Vehicles define which gearbox they have, the driver has to deal with it
     self:SetTransmissionType( self.TransmissionType or Glide.TRANSMISSION_TYPE.AUTOMATIC )
     self:UpdateTransmissionMode()
+
+    -- Same for the differential: it is part of the car, but the Transmission
+    -- Editor tool can change it (and tune it) on a car that is already spawned
+    self:SetupDifferential( self.DifferentialType or Glide.DIFFERENTIAL_TYPE.OPEN, self.DifferentialDefaults )
 
     self:SetSteering( 0 )
     self:SetEngineRPM( 0 )
@@ -714,6 +719,11 @@ function ENT:WheelThink( dt, selfTbl )
             groundedCount = groundedCount + 1
         end
     end
+
+    -- Move torque between the wheels of each axle, if this car's differential
+    -- is up to it. This happens after every wheel knows how much torque it was
+    -- asked for, and before those forces are put on the ground.
+    selfTbl.DifferentialThink( self, dt, selfTbl )
 
     if groundedCount > 1 and selfTbl.groundedCount < 2 then
         local downSpeed = -selfTbl.localVelocity[3]

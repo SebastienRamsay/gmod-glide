@@ -20,6 +20,13 @@ ENT.UneditableNWVars = {
     SpringStrength = true,
     SpringDamper = true,
 
+    -- A tank puts its power on each of its tracks separately, so it has no axle
+    -- for a differential to work on
+    DifferentialType = true,
+    DifferentialLockup = true,
+    DifferentialTransfer = true,
+    DifferentialPreload = true,
+
     SideTractionMultiplier = true,
     SideTractionMaxAng = true,
     SideTractionMin = true,

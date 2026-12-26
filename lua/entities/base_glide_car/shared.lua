@@ -32,6 +32,20 @@ ENT.IsAmphibious = false
 --                to go in or out of neutral/reverse
 ENT.TransmissionType = Glide.TRANSMISSION_TYPE.AUTOMATIC
 
+-- How this vehicle's axles split their torque between the left and right
+-- wheels. Drivers cannot change this either. See Glide.DIFFERENTIAL_TYPE:
+--   OPEN         - both wheels get the same torque, the one with the least
+--                  grip is the one that spins (how vanilla Glide handles it)
+--   LIMITED_SLIP - clutch pack, moves torque to the wheel that is gripping
+--   LOCKED       - the axle locks up, both wheels are dragged to the same speed
+--   WELDED       - solid axle, both wheels always turn at the same speed
+ENT.DifferentialType = Glide.DIFFERENTIAL_TYPE.OPEN
+
+-- Optional. Set this on your car to spawn it with a differential tuned away
+-- from the values its type starts with. Leave out anything you don't want to
+-- change; the rest comes from Glide.DIFFERENTIAL_DEFAULTS.
+-- ENT.DifferentialDefaults = { lockup = 0.35, transfer = 0.45, preload = 300 }
+
 DEFINE_BASECLASS( "base_glide" )
 
 --- Override this base class function.
@@ -47,6 +61,7 @@ function ENT:SetupDataTables()
 
     self:NetworkVar( "Int", "Gear" )
     self:NetworkVar( "Int", "TransmissionType" )
+    self:NetworkVar( "Int", "DifferentialType" )
     self:NetworkVar( "Float", "Steering" )
     self:NetworkVar( "Float", "EngineRPM" )
     self:NetworkVar( "Float", "EngineThrottle" )
@@ -114,6 +129,13 @@ function ENT:SetupDataTables()
     AddFloatVar( "SideTractionMaxAng", 5, 90, "#glide.editvar.traction" )
     AddFloatVar( "SideTractionMax", 100, 5000, "#glide.editvar.traction" )
     AddFloatVar( "SideTractionMin", 100, 5000, "#glide.editvar.traction" )
+
+    -- Differential tuning. `DifferentialType` picks the behaviour, these decide
+    -- how aggressive it is. See Glide.DIFFERENTIAL_DEFAULTS for the values each
+    -- differential type starts with.
+    AddFloatVar( "DifferentialLockup", 0, 1, "#glide.editvar.differential" )
+    AddFloatVar( "DifferentialTransfer", 0, 1, "#glide.editvar.differential" )
+    AddFloatVar( "DifferentialPreload", 0, Glide.MAX_DIFFERENTIAL_PRELOAD, "#glide.editvar.differential" )
 
     if SERVER then
         -- Callback used to change the wheel radius
@@ -297,9 +319,14 @@ if SERVER then
         TransmissionEfficiency = true,
         PowerDistribution = true,
 
+        DifferentialLockup = true,
+        DifferentialTransfer = true,
+        DifferentialPreload = true,
+
         TurboCharged = true,
         FastTransmission = true,
 
-        TransmissionType = true
+        TransmissionType = true,
+        DifferentialType = true
     }
 end

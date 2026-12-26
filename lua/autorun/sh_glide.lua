@@ -37,6 +37,68 @@ function Glide.IsValidTransmissionType( wanted )
     return false
 end
 
+-- Differential types. Set `ENT.DifferentialType` on your car to change how the
+-- torque of an axle is split between its wheels. The Transmission Editor tool
+-- can also change this, and tune the clutch pack, per vehicle.
+Glide.DIFFERENTIAL_TYPE = {
+    -- Open differential. Both wheels of an axle get the same amount of torque
+    -- and whichever one finds the least grip is the one that ends up spinning.
+    -- This is how Glide has always handled car axles.
+    OPEN = 0,
+
+    -- Limited slip differential. A clutch pack that starts moving torque from
+    -- the wheel that is spinning to the wheel that is gripping.
+    LIMITED_SLIP = 1,
+
+    -- Locked differential. The axle locks up and drags both wheels towards the
+    -- same speed, so whatever wheel has grip is the one that pulls the car.
+    LOCKED = 2,
+
+    -- Welded differential. The axle is one solid piece of metal: both wheels
+    -- always turn at exactly the same speed and the whole axle's torque can go
+    -- through a single wheel. It pulls hard, but it cannot let one wheel turn
+    -- faster than the other, so cornering flat out pushes the car straight.
+    WELDED = 3
+}
+
+-- Where the tuning sliders start when a differential type is picked.
+-- lockup   - 0 to 1, how eagerly the diff fights a difference in speed between
+--            the wheels of its axle
+-- transfer - 0 to 1, what share of an axle's torque the diff may move from one
+--            wheel to another
+-- preload  - torque the diff moves even when its wheels match speeds
+--
+-- A limited slip diff is meant to be hardly there in a normal corner, and only
+-- really show up when one wheel has nothing to push against, so it starts well
+-- short of a locker. Push `transfer` up for a more aggressive clutch pack.
+Glide.DIFFERENTIAL_DEFAULTS = {
+    [Glide.DIFFERENTIAL_TYPE.OPEN]         = { lockup = 0,    transfer = 0,   preload = 0 },
+    [Glide.DIFFERENTIAL_TYPE.LIMITED_SLIP] = { lockup = 0.35, transfer = 0.45, preload = 300 },
+    [Glide.DIFFERENTIAL_TYPE.LOCKED]       = { lockup = 0.85, transfer = 1,   preload = 1500 },
+    [Glide.DIFFERENTIAL_TYPE.WELDED]       = { lockup = 1,    transfer = 1,   preload = 3000 }
+}
+
+-- Upper bound for the preload tuning variable
+Glide.MAX_DIFFERENTIAL_PRELOAD = 10000
+
+--- Returns true if `wanted` is one of the values in Glide.DIFFERENTIAL_TYPE.
+function Glide.IsValidDifferentialType( wanted )
+    for _, differentialType in pairs( Glide.DIFFERENTIAL_TYPE ) do
+        if differentialType == wanted then return true end
+    end
+
+    return false
+end
+
+--- Returns a copy of the default tuning for `wanted`, falling back to an open
+--- differential when the type doesn't exist.
+function Glide.GetDifferentialDefaults( wanted )
+    local defaults = Glide.DIFFERENTIAL_DEFAULTS[wanted]
+        or Glide.DIFFERENTIAL_DEFAULTS[Glide.DIFFERENTIAL_TYPE.OPEN]
+
+    return { lockup = defaults.lockup, transfer = defaults.transfer, preload = defaults.preload }
+end
+
 -- Max. seats a single vehicle can have
 Glide.MAX_SEATS = 10
 

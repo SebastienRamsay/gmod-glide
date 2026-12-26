@@ -66,7 +66,6 @@ function Config:Reset()
     self.useKMH = false
 
     -- Misc. settings
-    self.manualGearShifting = false
     self.throttleModifierMode = 0
     self.autoHeadlightOn = true
     self.autoHeadlightOff = true
@@ -193,7 +192,6 @@ function Config:Save( immediate )
         showSkyboxOnAircraft = self.showSkyboxOnAircraft,
         useKMH = self.useKMH,
 
-        manualGearShifting = self.manualGearShifting,
         throttleModifierMode = self.throttleModifierMode,
         autoHeadlightOn = self.autoHeadlightOn,
         autoHeadlightOff = self.autoHeadlightOff,
@@ -320,7 +318,6 @@ function Config:Load()
     LoadBool( "useKMH", false )
 
     SetNumber( self, "throttleModifierMode", data.throttleModifierMode, 0, 2, self.throttleModifierMode )
-    LoadBool( "manualGearShifting", false )
     LoadBool( "autoHeadlightOn", true )
     LoadBool( "autoHeadlightOff", true )
     LoadBool( "autoTurnOffLights", true )
@@ -364,7 +361,6 @@ function Config:TransmitInputSettings( immediate )
         replaceYawWithRoll = self.mouseFlyMode == Glide.MOUSE_FLY_MODE.DIRECT and self.yawMouseAxis > 0,
 
         -- Keyboard settings
-        manualGearShifting = self.manualGearShifting,
         throttleModifierMode = self.throttleModifierMode,
 
         -- Misc. settings
@@ -825,11 +821,10 @@ function Config:OpenFrame()
     -- Create extra panels for some actions
     local extraActionFunctions = {
         ["shift_up"] = function()
-            CreateToggle( panelKeyboard, L"input.manual_shift", self.manualGearShifting, function( value )
-                self.manualGearShifting = value
-                self:Save()
-                self:TransmitInputSettings()
-            end )
+            -- There is no "manual gear shifting" setting: every car has its own
+            -- gearbox (automatic, manual or sequential), the driver has to adapt
+            -- to the car he is driving.
+            StyledTheme.CreateFormLabel( panelKeyboard, L"input.gearbox_note" )
         end,
         ["throttle_modifier"] = function()
             local throttleModOptions = {

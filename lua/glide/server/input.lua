@@ -46,7 +46,6 @@ do
 
         playerSettings[ply] = {
             binds = binds,
-            manualGearShifting = data.manualGearShifting == true,
             autoTurnOffLights = data.autoTurnOffLights == true,
             autoTurnOnEngine = data.autoTurnOnEngine == true,
             autoTurnOffEngine = data.autoTurnOffEngine == true,
@@ -104,12 +103,17 @@ do
         -- Set driver settings on this vehicle
         if seatIndex == 1 then
             vehicle.inputFlyMode = settings.mouseFlyMode
-            vehicle.inputManualShift = settings.manualGearShifting
             vehicle.autoTurnOffLights = settings.autoTurnOffLights
             vehicle.autoTurnOnEngine = settings.autoTurnOnEngine
             vehicle.autoTurnOffEngine = settings.autoTurnOffEngine
             vehicle.inputThrottleModifierMode = settings.throttleModifierMode
             vehicle:ResetInputs( 1 )
+
+            -- How the gearbox works is up to the vehicle, not to the driver.
+            -- The driver has to adapt to the car he is sitting in.
+            if vehicle.UpdateTransmissionMode then
+                vehicle:UpdateTransmissionMode()
+            end
         end
 
         -- Separate actions for each button, and filter only the

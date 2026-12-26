@@ -8,7 +8,15 @@ TOOL.Information = {
 }
 
 TOOL.ClientConVar = {
-    gearlist = "-1=2.5,1=2.8,2=1.7,3=1.2,4=0.9,5=0.75,6=0.7"
+    gearlist = "-1=2.5,1=2.8,2=1.7,3=1.2,4=0.9,5=0.75,6=0.7",
+    type = 0
+}
+
+-- Labels for Glide.TRANSMISSION_TYPE
+local TRANSMISSION_TYPES = {
+    { value = 0, label = "#tool.glide_transmission_editor.type.auto" },
+    { value = 1, label = "#tool.glide_transmission_editor.type.manual" },
+    { value = 2, label = "#tool.glide_transmission_editor.type.sequential" }
 }
 
 -- Use custom logic to handle parsing/stringifying the gear list
@@ -89,6 +97,17 @@ function TOOL:LeftClick( trace )
     if not vehicle then return false end
 
     if SERVER then
+        -- Which gearbox this car has. Drivers cannot pick this themselves, so
+        -- it is a property of the vehicle, set here by whoever made the car.
+        local defaultType = vehicle.TransmissionType or Glide.TRANSMISSION_TYPE.AUTOMATIC
+        local transmissionType = math.Round( self:GetClientNumber( "type", defaultType ) )
+
+        if not Glide.IsValidTransmissionType( transmissionType ) then
+            transmissionType = defaultType
+        end
+
+        vehicle:SetTransmissionType( transmissionType )
+
         local data = self:GetClientInfo( "gearlist" )
         data = StringToGearList( data )
         return ApplyTransmissionData( self:GetOwner(), vehicle, data )
@@ -105,6 +124,7 @@ function TOOL:RightClick( trace )
         local gears = vehicle:GetGearList()
         gears = GearListToString( gears )
         self:GetOwner():ConCommand( "glide_transmission_editor_gearlist " .. gears )
+        self:GetOwner():ConCommand( "glide_transmission_editor_type " .. vehicle:GetTransmissionType() )
     end
 
     return true
@@ -117,6 +137,11 @@ function TOOL:Reload( trace )
     if SERVER then
         duplicator.ClearEntityModifier( vehicle, "glide_transmission_overrides" )
         vehicle:UpdateGearList()
+
+        -- Put the gearbox the car was made with back
+        local defaultType = vehicle.TransmissionType or Glide.TRANSMISSION_TYPE.AUTOMATIC
+        vehicle:SetTransmissionType( defaultType )
+        self:GetOwner():ConCommand( "glide_transmission_editor_type " .. defaultType )
     end
 
     return true
@@ -130,6 +155,41 @@ function Glide.RefreshTransmissionToolPanel()
 
     panel:Clear()
     panel:Help( "#tool.glide_transmission_editor.desc" )
+
+    -- Which gearbox this vehicle should have
+    local cvarType = GetConVar( "glide_transmission_editor_type" )
+    local currentType = cvarType and cvarType:GetInt() or 0
+
+    local rowType = vgui.Create( "DPanel", panel )
+    rowType:SetTall( 30 )
+    rowType:SetPaintBackground( false )
+    rowType:Dock( TOP )
+    panel:AddItem( rowType )
+
+    local labelType = vgui.Create( "DLabel", rowType )
+    labelType:SetText( "#tool.glide_transmission_editor.type" )
+    labelType:Dock( LEFT )
+    labelType:DockMargin( 6, 7, 0, 0 )
+
+    local comboType = vgui.Create( "DComboBox", rowType )
+    comboType:Dock( RIGHT )
+    comboType:SetWide( 140 )
+    comboType:DockMargin( 0, 4, 6, 0 )
+
+    for _, dataType in ipairs( TRANSMISSION_TYPES ) do
+        comboType:AddChoice( language.GetPhrase( dataType.label ), dataType.value, dataType.value == currentType )
+    end
+
+    local currentTypeData = TRANSMISSION_TYPES[currentType + 1] or TRANSMISSION_TYPES[1]
+    comboType:SetValue( language.GetPhrase( currentTypeData.label ) )
+
+    comboType.OnSelect = function( _, _, _, value )
+        if not cvarType or cvarType:GetInt() == value then return end
+
+        Glide._isChangingTransmissionToolCvar = true
+        cvarType:SetInt( value )
+        Glide._isChangingTransmissionToolCvar = nil
+    end
 
     local cvarData = GetConVar( "glide_transmission_editor_gearlist" )
     if not cvarData then return end
@@ -278,3 +338,10 @@ cvars.AddChangeCallback( "glide_transmission_editor_gearlist", function()
         Glide.RefreshTransmissionToolPanel()
     end
 end, "refresh_transmission_panel" )
+
+cvars.AddChangeCallback( "glide_transmission_editor_type", function()
+    -- Ignore changes done by the tool panel's own combo box
+    if not Glide._isChangingTransmissionToolCvar then
+        Glide.RefreshTransmissionToolPanel()
+    end
+end, "refresh_transmission_type" )

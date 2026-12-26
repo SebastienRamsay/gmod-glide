@@ -11,6 +11,32 @@ Glide.VEHICLE_TYPE = {
     BOAT = 6
 }
 
+-- Transmission types. Set `ENT.TransmissionType` on your vehicle to
+-- change how its gearbox behaves. The driver cannot pick this himself,
+-- he has to adapt to whatever gearbox the vehicle has.
+Glide.TRANSMISSION_TYPE = {
+    -- The vehicle shifts by itself. The brake key selects reverse gear.
+    AUTOMATIC = 0,
+
+    -- The driver shifts with the number keys (H-pattern), using the clutch
+    -- pedal to change gear. Any gear can be selected at any time.
+    MANUAL = 1,
+
+    -- The driver shifts one gate at a time with the shift up/down keys
+    -- (Reverse - Neutral - 1 - 2 - 3 - ...). The clutch is only needed to
+    -- move between reverse/neutral and the first forward gear.
+    SEQUENTIAL = 2
+}
+
+--- Returns true if `wanted` is one of the values in Glide.TRANSMISSION_TYPE.
+function Glide.IsValidTransmissionType( wanted )
+    for _, transmissionType in pairs( Glide.TRANSMISSION_TYPE ) do
+        if transmissionType == wanted then return true end
+    end
+
+    return false
+end
+
 -- Max. seats a single vehicle can have
 Glide.MAX_SEATS = 10
 

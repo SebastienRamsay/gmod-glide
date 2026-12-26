@@ -17,6 +17,8 @@ A pack of content and entity classes to add cars, motorcycles, planes, helicopte
 - Players can fall off motorcycles
 - Vehicles can set custom player poses per seat
 - Editable engine/transmission/traction properties for cars and motorcycles
+- Adjustable wheel camber, with camber thrust while cornering
+- Every car comes with its own gearbox - automatic, manual (H-pattern) or sequential
 - Car headlights, reverse lights, break lights, horns and sirens for emergency vehicles
 - Separate chassis and engine health
 - Some vehicles can switch between weapons
@@ -29,7 +31,7 @@ A pack of content and entity classes to add cars, motorcycles, planes, helicopte
 
 - Camera sensitivity, distance, FOV, and auto-center
 - 3 mouse input modes for flying: Point-to-aim (LFS), Control movement directly (WAC) and Free camera (GTA V)
-- Custom key binds, manual gear shifting toggle
+- Custom key binds (cars keep their own gearbox, it cannot be changed in the settings)
 - Change the volume for land vehicles, aircraft and explosions
 - Change the volume of all Glide vehicles when someone is talking on voice chat
 - Toggle tips, headlight shadows, automatic headlights, and many others

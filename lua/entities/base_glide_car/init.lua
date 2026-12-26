@@ -28,6 +28,10 @@ function ENT:OnPostInitialize()
     self:SetIsHonking( false )
     self:SetGear( 0 )
 
+    -- Vehicles define which gearbox they have, the driver has to deal with it
+    self:SetTransmissionType( self.TransmissionType or Glide.TRANSMISSION_TYPE.AUTOMATIC )
+    self:UpdateTransmissionMode()
+
     self:SetSteering( 0 )
     self:SetEngineRPM( 0 )
     self:SetEngineThrottle( 0 )
@@ -240,6 +244,21 @@ function ENT:OnPowerDistributionChange()
     self.shouldUpdatePowerDistribution = true
 end
 
+--- Cars have a gearbox of their own, players cannot switch between automatic,
+--- manual and sequential shifting to suit themselves - they have to learn the
+--- car they are driving. `Glide.TRANSMISSION_TYPE` has the list of types.
+function ENT:UpdateTransmissionMode()
+    local transmissionType = self:GetTransmissionType()
+
+    self.inputManualShift = transmissionType ~= Glide.TRANSMISSION_TYPE.AUTOMATIC
+    self.inputSequentialShift = transmissionType == Glide.TRANSMISSION_TYPE.SEQUENTIAL
+
+    -- Gears that were grinding in the previous gearbox are not relevant now,
+    -- and the gear the car was in may not exist in the new gearbox
+    self:SetIsGrindingTransmission( false )
+    self:ResetGear( self:GetGear() )
+end
+
 --- Implement this base class function.
 function ENT:OnSeatInput( seatIndex, action, pressed )
     if seatIndex > 1 then return end
@@ -338,7 +357,7 @@ function ENT:SetupWiremodPorts( inputs, outputs )
     inputs[#inputs + 1] = { "Brake", "NORMAL", "A value between 0.0 and 1.0\nAlso acts as throttle input when reversing." }
     inputs[#inputs + 1] = { "Handbrake", "NORMAL", "A value larger than 0 will set the handbrake" }
     inputs[#inputs + 1] = { "Horn", "NORMAL", "Set to 1 to sound the horn" }
-    inputs[#inputs + 1] = { "Gear", "NORMAL", "From 1 to MaxGear: Select gear\n-2: Automatic transmission\n-1: Reverse\n0: Neutral" }
+    inputs[#inputs + 1] = { "Gear", "NORMAL", "From 1 to MaxGear: Select gear\n-2: Vehicle's own gearbox\n-1: Reverse\n0: Neutral" }
 
     outputs[#outputs + 1] = { "MaxGear", "NORMAL", "Highest gear available for this vehicle" }
     outputs[#outputs + 1] = { "Gear", "NORMAL", "Current engine gear" }
@@ -736,14 +755,18 @@ function ENT:TriggerInput( name, value )
         value = Clamp( Floor( value ), -2, self.maxGear )
 
         if value > -2 then
-            -- Manual gears
-            self.inputManualShift = true
+            -- Wiremod shifts the car itself, unless it has a sequential
+            -- gearbox: those still only move one gate at a time.
+            if self:GetTransmissionType() == Glide.TRANSMISSION_TYPE.AUTOMATIC then
+                self:SetTransmissionType( Glide.TRANSMISSION_TYPE.MANUAL )
+            end
 
             if value ~= self:GetGear() then
                 self:SwitchGear( value, 0 )
             end
         else
-            self.inputManualShift = false
+            -- Put the car's own gearbox back
+            self:SetTransmissionType( self.TransmissionType or Glide.TRANSMISSION_TYPE.AUTOMATIC )
         end
 
     elseif name == "Horn" then

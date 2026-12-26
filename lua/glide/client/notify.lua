@@ -156,6 +156,17 @@ hook.Add( "Glide_OnLocalEnterVehicle", "Glide.ShowVehicleTips", function( _, sea
         if Glide.HasBaseClass( veh, "base_glide_car" ) then
             Glide.ShowKeyTip( "#glide.notify.tip.headlights", Glide.Config.binds["general_controls"]["headlights"] )
 
+            -- Cars have their own gearbox, tell the driver how to shift it
+            local transmissionTips = {
+                [Glide.TRANSMISSION_TYPE.MANUAL] = "#glide.notify.tip.transmission_manual",
+                [Glide.TRANSMISSION_TYPE.SEQUENTIAL] = "#glide.notify.tip.transmission_sequential"
+            }
+
+            local tip = transmissionTips[ veh:GetTransmissionType() ]
+            if tip then
+                Glide.ShowTip( tip, "materials/glide/icons/cogs.png" )
+            end
+
         elseif Glide.HasBaseClass( veh, "base_glide_heli" ) and Glide.Config.mouseFlyMode == Glide.MOUSE_FLY_MODE.AIM then
             Glide.ShowTip( "#glide.notify.tip.heli_controls", "materials/glide/icons/helicopter.png" )
 

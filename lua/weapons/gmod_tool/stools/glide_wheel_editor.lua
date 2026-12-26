@@ -10,6 +10,7 @@ TOOL.Information = {
 TOOL.ClientConVar = {
     radius = 15,
     model = "models/props_vehicles/apc_tire001.mdl",
+    camber = 0,
 
     scale_x = 1,
     scale_y = 1,
@@ -62,6 +63,9 @@ if SERVER then
     local IsValidModel = Glide.IsValidModel
 
     local function ApplyWheelParameters( wheel, params )
+        -- Camber has nothing to do with the wheel model, apply it first
+        wheel.params.camber = ValidateNumber( params.camber, -25, 25, 0 )
+
         -- Proceed only if we've a valid model
         local model = params.model
         if not IsValidModel( model ) then return end
@@ -183,6 +187,7 @@ function TOOL:LeftClick( trace )
         local params = {
             model = self:GetClientInfo( "model" ),
             radius = self:GetClientNumber( "radius", 15 ),
+            camber = self:GetClientNumber( "camber", 0 ),
             scaleX = self:GetClientNumber( "scale_x", 1 ),
             scaleY = self:GetClientNumber( "scale_y", 1 ),
             scaleZ = self:GetClientNumber( "scale_z", 1 ),
@@ -219,6 +224,7 @@ function TOOL:RightClick( trace )
 
         ply:ConCommand( "glide_wheel_editor_radius " .. wheel:GetRadius() )
         ply:ConCommand( "glide_wheel_editor_model " .. wheel:GetModel() )
+        ply:ConCommand( "glide_wheel_editor_camber " .. ( wheel.params.camber or 0 ) )
     end
 
     return true
@@ -269,6 +275,13 @@ function TOOL.BuildCPanel( panel )
         command = "glide_wheel_editor_radius",
         min = 10,
         max = 50
+    } )
+
+    panel:AddControl( "slider", {
+        Label = "#tool.glide_wheel_editor.camber",
+        command = "glide_wheel_editor_camber",
+        min = -25,
+        max = 25
     } )
 
     panel:Help( "#tool.glide_wheel_editor.scale" )

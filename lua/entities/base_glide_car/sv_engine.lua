@@ -100,7 +100,7 @@ function ENT:UpdateGearList()
     end
 
     if self.minGear ~= minGear or self.maxGear ~= maxGear then
-        self:SwitchGear( 0, 0 )
+        self:ResetGear( 0, minGear, maxGear )
     end
 
     self.minGear = minGear
@@ -195,10 +195,26 @@ function ENT:GrindTransmission()
     self:SetIsGrindingTransmission( true )
 end
 
+--- Put the gearbox into `index` without asking the driver. Used when the gear
+--- list or the gearbox type changed under the car, where the usual clutch and
+--- sequential gate restrictions do not apply.
+function ENT:ResetGear( index, minGear, maxGear )
+    index = Clamp( index, minGear or self.minGear or 0, maxGear or self.maxGear or 0 )
+
+    self.switchCD = 0
+    self.clutch = 1
+    self:SetGear( index )
+end
+
 function ENT:SwitchGear( index, cooldown )
 
     if self.inputManualShift then
-        self:SwitchGearManual( index, cooldown )
+        if self.inputSequentialShift then
+            self:SwitchGearSequential( index, cooldown )
+        else
+            self:SwitchGearManual( index, cooldown )
+        end
+
         return
     end
 
@@ -215,7 +231,7 @@ end
 function ENT:SwitchGearManual( index, cooldown )
     -- if self:GetGear() == index then return end
 
-    if index ~= 0 and self:GetInputFloat( 1, "clutch", selfTbl ) < 0.9 and self:GetEngineRPM() ~= 0 then
+    if index ~= 0 and self:GetInputFloat( 1, "clutch", self ) < 0.9 and self:GetEngineRPM() ~= 0 then
         self:GrindTransmission()
 
         return -- Don't change gears
@@ -226,6 +242,36 @@ function ENT:SwitchGearManual( index, cooldown )
     cooldown = cooldown or self.switchBaseDelay
 
     cooldown = cooldown * 0.5
+
+    self.switchCD = cooldown * ( index == 1 and 0 or ( self:GetFastTransmission() and 0.5 or 1 ) )
+    self:SetGear( index )
+end
+
+--- Sequential gearboxes only let the driver move one gate at a time:
+--- Reverse - Neutral - 1 - 2 - 3 - ... Shifting between two forward
+--- gears is done without touching the clutch pedal, going in or out of
+--- reverse/neutral still needs it.
+function ENT:SwitchGearSequential( index, cooldown )
+    local currentGear = self:GetGear()
+    if currentGear == index then return end
+
+    -- Ignore requests that are more than one gate away
+    index = index > currentGear and currentGear + 1 or currentGear - 1
+    index = Clamp( index, self.minGear, self.maxGear )
+    if index == currentGear then return end
+
+    -- The dog box engages the forward gears without the clutch, but going
+    -- through neutral or reverse still grinds if the pedal isn't pressed.
+    local viaClutch = index == 0 or currentGear == 0 or index < 0 or currentGear < 0
+
+    if viaClutch and index ~= 0 and self:GetInputFloat( 1, "clutch", self ) < 0.9 and self:GetEngineRPM() ~= 0 then
+        self:GrindTransmission()
+
+        return -- Don't change gears
+    end
+
+    cooldown = cooldown or self.switchBaseDelay
+    cooldown = cooldown * ( viaClutch and 0.5 or 0.25 )
 
     self.switchCD = cooldown * ( index == 1 and 0 or ( self:GetFastTransmission() and 0.5 or 1 ) )
     self:SetGear( index )
@@ -289,9 +335,14 @@ function ENT:AutoGearSwitch( throttle, selfTbl )
         end
     end
 
-    -- Only shift one gear down if the RPM is too low
     local threshold = minRPM + ( maxRPM - minRPM ) * ( 0.5 - throttle * 0.3 )
-    if gear < currentGear and gear > currentGear - 2 and self:GetEngineRPM() > threshold then return end
+
+    -- Only shift one gear down if the RPM is too low. Skip this check when the
+    -- gear below the current one does not exist - cars without a reverse gear
+    -- would otherwise stay stuck in first gear at idle.
+    local hasGearBelow = currentGear - 1 >= ( selfTbl.minGear == 0 and 1 or selfTbl.minGear )
+
+    if hasGearBelow and gear < currentGear and gear > currentGear - 2 and self:GetEngineRPM() > threshold then return end
 
     self:SwitchGear( gear )
 end
@@ -376,10 +427,10 @@ function ENT:EngineThink( dt, selfTbl )
         self:SetIsRedlining( false )
 
         if inputThrottle > 0 then
-            self:SwitchGear( 1, 0 )
+            self:ResetGear( 1 )
 
         elseif inputBrake > 0 then
-            self:SwitchGear( -1, 0 )
+            self:ResetGear( -1 )
         end
 
     elseif selfTbl.burnout > 0 then
@@ -394,6 +445,12 @@ function ENT:EngineThink( dt, selfTbl )
     elseif not selfTbl.inputManualShift then
         self:AutoGearSwitch( inputThrottle, selfTbl )
     end
+
+    -- The gear might have changed above, for example when the driver pressed
+    -- the brake key to select reverse gear. Read it again so the rest of this
+    -- function, including the input swap below, uses the new gear right away
+    -- instead of braking for the tick it takes to engage reverse.
+    gear = self:GetGear()
 
     -- Reverse the throttle/brake inputs while in reverse gear
     if gear < 0 and not selfTbl.inputManualShift then
@@ -523,9 +580,14 @@ function ENT:EngineThink( dt, selfTbl )
     end
 
     local throttle = self:GetEngineThrottle()
+
+    -- Idle creep: with the engine barely turning and the clutch engaged, give
+    -- the car a bit of torque so it rolls when the brakes are released. This
+    -- torque has to follow the selected gear - pushing the car forwards while
+    -- in reverse gear was felt as the brakes being applied while reversing.
     local extraTorque = 0
-    if self:GetGear() ~= 0 and self:GetInputFloat( 1, "clutch", selfTbl ) < 0.9 and rpm < minRPM + 200 then
-        extraTorque = 2000
+    if gear ~= 0 and self:GetInputFloat( 1, "clutch", selfTbl ) < 0.9 and rpm < minRPM + 200 then
+        extraTorque = gear < 0 and -2000 or 2000
     end
 
     local gearTorque = self:GetTransmissionTorque( gear, self:GetMinRPMTorque(), self:GetMaxRPMTorque() )

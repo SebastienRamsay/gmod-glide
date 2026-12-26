@@ -7,6 +7,9 @@ ENT.PrintName = "JB 700"
 ENT.GlideCategory = "Default"
 ENT.ChassisModel = "models/gta5/vehicles/jb700/chassis.mdl"
 
+-- Modern supercar: sequential dog box, paddle shifts, no clutch pedal needed
+ENT.TransmissionType = Glide.TRANSMISSION_TYPE.SEQUENTIAL
+
 function ENT:GetFirstPersonOffset( _, localEyePos )
     localEyePos[1] = localEyePos[1] + 15
     localEyePos[3] = localEyePos[3] + 8

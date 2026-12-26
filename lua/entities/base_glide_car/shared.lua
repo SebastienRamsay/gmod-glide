@@ -24,6 +24,14 @@ ENT.CanSwitchTurnSignals = true
 -- Can this vehicle drive over water?
 ENT.IsAmphibious = false
 
+-- How this vehicle's gearbox works. Drivers cannot change this, they have to
+-- adapt to the car. See Glide.TRANSMISSION_TYPE:
+--   AUTOMATIC  - the car shifts by itself, the brake key selects reverse gear
+--   MANUAL     - H-pattern shifting, any gear can be selected, clutch required
+--   SEQUENTIAL - one gate at a time (R - N - 1 - 2 - ...), clutch only needed
+--                to go in or out of neutral/reverse
+ENT.TransmissionType = Glide.TRANSMISSION_TYPE.AUTOMATIC
+
 DEFINE_BASECLASS( "base_glide" )
 
 --- Override this base class function.
@@ -38,6 +46,7 @@ function ENT:SetupDataTables()
     self:NetworkVar( "Int", "SirenState" )
 
     self:NetworkVar( "Int", "Gear" )
+    self:NetworkVar( "Int", "TransmissionType" )
     self:NetworkVar( "Float", "Steering" )
     self:NetworkVar( "Float", "EngineRPM" )
     self:NetworkVar( "Float", "EngineThrottle" )
@@ -112,6 +121,9 @@ function ENT:SetupDataTables()
 
         -- Callback used to update the power distribution among wheels
         self:NetworkVarNotify( "PowerDistribution", self.OnPowerDistributionChange )
+
+        -- Callback used to switch between automatic, manual and sequential shifting
+        self:NetworkVarNotify( "TransmissionType", self.UpdateTransmissionMode )
     end
 
     if CLIENT then
@@ -286,6 +298,8 @@ if SERVER then
         PowerDistribution = true,
 
         TurboCharged = true,
-        FastTransmission = true
+        FastTransmission = true,
+
+        TransmissionType = true
     }
 end

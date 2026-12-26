@@ -25,19 +25,22 @@ local TriggerOutput = WireLib and WireLib.TriggerOutput or nil
 function ENT:OnEntityCopyTableFinish( data )
     Glide.FilterEntityCopyTable( data, self.DuplicatorNetworkVariables )
 
-    -- Save radius for every individual wheel
+    -- Save radius and camber for every individual wheel
     local wheelRadius = {}
+    local wheelCamber = {}
     local wheelCount = 0
 
     for i, w in Glide.EntityPairs( self.wheels ) do
         if IsValid( w ) then
             wheelRadius[i] = w.params.radius
+            wheelCamber[i] = w.params.camber or 0
             wheelCount = wheelCount + 1
         end
     end
 
     if wheelCount > 0 then
         data["WheelRadius"] = wheelRadius
+        data["WheelCamber"] = wheelCamber
     end
 
     -- Save model skin
@@ -50,19 +53,56 @@ function ENT:OnDuplicated( data )
         self:SetSkin( data["VehicleSkin"] )
     end
 
-    -- Restore radius for every individual wheel
-    local wheelRadius = data["WheelRadius"]
-    if type( wheelRadius ) ~= "table" then return end
+    -- This vehicle's wheels do not exist yet, they are created in
+    -- `ENT:OnPostInitialize`. Keep the values around and apply them there.
+    if type( data["WheelRadius"] ) == "table" then
+        self.duplicatedWheelRadius = data["WheelRadius"]
+    end
 
+    if type( data["WheelCamber"] ) == "table" then
+        self.duplicatedWheelCamber = data["WheelCamber"]
+    end
+
+    if self.duplicatedWheelRadius or self.duplicatedWheelCamber then
+        timer.Simple( 0, function()
+            if IsValid( self ) then
+                self:RestoreDuplicatedWheelParameters()
+            end
+        end )
+    end
+end
+
+--- Put back the per-wheel parameters saved by `ENT:OnEntityCopyTableFinish`.
+--- Wheels that have since been edited by the wheel editor keep their current
+--- values, as the duplicator modifiers for those run after this.
+function ENT:RestoreDuplicatedWheelParameters()
     local wheels = self.wheels
-    local w
+    if type( wheels ) ~= "table" then return end
 
-    for i, radius in pairs( wheelRadius ) do
-        w = wheels[i]
+    local wheelRadius = self.duplicatedWheelRadius
+    self.duplicatedWheelRadius = nil
 
-        if IsValid( w ) and type( radius ) == "number" then
-            w.params.radius = radius
-            w:ChangeRadius( radius )
+    if wheelRadius then
+        for i, radius in pairs( wheelRadius ) do
+            local w = wheels[i]
+
+            if IsValid( w ) and type( radius ) == "number" then
+                w.params.radius = radius
+                w:ChangeRadius( radius )
+            end
+        end
+    end
+
+    local wheelCamber = self.duplicatedWheelCamber
+    self.duplicatedWheelCamber = nil
+
+    if not wheelCamber then return end
+
+    for i, camber in pairs( wheelCamber ) do
+        local w = wheels[i]
+
+        if IsValid( w ) and type( camber ) == "number" then
+            w.params.camber = camber
         end
     end
 end
@@ -138,7 +178,8 @@ function ENT:Initialize()
     self.inputBools = {}        -- Per-seat bool inputs
     self.inputFloats = {}       -- Per-seat float inputs
     self.inputFlyMode = 0           -- User mouse flying mode
-    self.inputManualShift = false   -- User manual gear shifting setting
+    self.inputManualShift = false   -- Set by the vehicle, cars with a manual or sequential gearbox
+    self.inputSequentialShift = false -- Set by the vehicle, cars with a sequential gearbox
     self.autoTurnOffLights = false  -- User "turn off headlights" setting
     self.autoTurnOnEngine = true
     self.autoTurnOffEngine = true

@@ -31,6 +31,7 @@ function ENT:Initialize()
         radius = 15,
         basePos = Vector(),
         steerMultiplier = 0,
+        camber = 0,
         isBulletProof = false
     }
 
@@ -53,6 +54,11 @@ function ENT:Initialize()
         lastFraction = 1,
         lastSpringOffset = 0,
         angularVelocity = 0,
+
+        -- Which way this wheel's camber angle leans: wheels on the left side
+        -- of a vehicle must lean the opposite way to the ones on the right.
+        camberSign = 1,
+
         isDebugging = Glide.GetDevMode(),
 
         -- Store the TraceResult on this table instead of
@@ -158,6 +164,12 @@ function ENT:SetupWheel( t )
     params.sideTractionMaxAng = t.sideTractionMaxAng or params.sideTractionMaxAng
     params.sideTractionMax = t.sideTractionMax or params.sideTractionMax
     params.sideTractionMin = t.sideTractionMin or params.sideTractionMin
+
+    -- Wheel camber, in degrees. The top of the wheel leans outwards when
+    -- positive, inwards when negative. Wheels on the other side of the
+    -- vehicle lean in the opposite direction automatically.
+    params.camber = t.camber or params.camber or 0
+    self.state.camberSign = params.basePos[2] > 0 and -1 or 1
 end
 
 function ENT:Repair()
@@ -242,6 +254,12 @@ do
 
         -- Get the wheel rotation relative to the vehicle, while applying the steering angle
         local ang = vehicle:LocalToWorldAngles( steerAngle * params.steerMultiplier )
+
+        -- Lean the wheel sideways for its camber angle. `ENT:DoPhysics` does the same.
+        local camber = params.camber
+        if camber ~= 0 then
+            ang:RotateAroundAxis( ang:Forward(), camber * state.camberSign )
+        end
 
         -- Rotate the wheel around the axle axis
         state.spin = ( state.spin - Deg( state.angularVelocity ) * dt ) % 360
@@ -376,6 +394,9 @@ local PhysCalculateForceOffset = FindMetaTable( "PhysObj" ).CalculateForceOffset
 local EntLocalToWorldAngles = FindMetaTable( "Entity" ).LocalToWorldAngles
 local EntSetLocalPos = FindMetaTable( "Entity" ).SetLocalPos
 
+-- Fraction of the load on a cambered wheel that turns into sideways (camber thrust) force
+local CAMBER_THRUST_GAIN = 0.15
+
 --local Accelerate = GlideAccelerate
 local tractionCycle = Vector()
 local contactPos = Vector()
@@ -389,6 +410,13 @@ function ENT:DoPhysics( vehicle, phys, traceFilter, outLin, outAng, dt, vehSurfa
 
     -- Get the wheel rotation relative to the chassis, applying the steering angle if necessary
     local ang = EntLocalToWorldAngles( vehicle, vehTbl.steerAngle * params.steerMultiplier )
+
+    -- Lean the wheel sideways for its camber angle. This tilts the suspension
+    -- ray and the wheel's axle, like the wheel model is tilted on `ENT:Update`.
+    local camber = params.camber
+    if camber ~= 0 then
+        ang:RotateAroundAxis( AngForward( ang ), camber * state.camberSign )
+    end
 
     -- Do the raycast
     local up = AngUp( ang )
@@ -437,6 +465,10 @@ function ENT:DoPhysics( vehicle, phys, traceFilter, outLin, outAng, dt, vehSurfa
 
     -- Store some directions, perpendicular to the surface normal
     local upAlign = VectorDot( up, ray.HitNormal )
+
+    -- The wheel's own up vector, tilted by its camber angle. `up` becomes the
+    -- surface normal below, the wheel doesn't tilt with the surface it's on.
+    local wheelUp = up
 
     up = ray.HitNormal
 
@@ -545,6 +577,16 @@ function ENT:DoPhysics( vehicle, phys, traceFilter, outLin, outAng, dt, vehSurfa
     -- Apply an extra, small sideways force that is not clamped by maxTraction.
     -- This helps at lot with cornering at high speed.
     VectorAdd( force, velR * params.sideTractionMultiplier * -0.1 * rt )
+
+    -- Camber thrust: a wheel that is leaning sideways pulls the vehicle towards
+    -- the direction it leans, the same way a leaning bike wheel steers itself.
+    -- The harder the tire is pressed against the ground, the stronger the pull.
+    if camber ~= 0 then
+        local lean = VectorDot( wheelUp, rt ) -- sine of the camber angle
+        local thrust = lean * CAMBER_THRUST_GAIN * springForce * surfaceGrip * Clamp( Abs( velF ) * 0.02, 0, 1 )
+
+        VectorAdd( force, Clamp( thrust, -maxTraction, maxTraction ) * rt )
+    end
 
     -- Apply the forces at the axle/ground contact position
     local linearImp, angularImp = PhysCalculateForceOffset( phys, force, pos )

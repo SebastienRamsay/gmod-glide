@@ -7,6 +7,9 @@ ENT.PrintName = "Gauntlet Classic"
 ENT.GlideCategory = "Default"
 ENT.ChassisModel = "models/gta5/vehicles/gauntlet_classic/chassis.mdl"
 
+-- Old school muscle car: 5 speed manual, no automatic to hold its hand
+ENT.TransmissionType = Glide.TRANSMISSION_TYPE.MANUAL
+
 if CLIENT then
     ENT.CameraOffset = Vector( -240, 0, 60 )
 

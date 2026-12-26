@@ -7,6 +7,9 @@ ENT.PrintName = "Dukes"
 ENT.GlideCategory = "Default"
 ENT.ChassisModel = "models/gta5/vehicles/dukes/chassis.mdl"
 
+-- Old school muscle car: 4 speed manual, no automatic to hold its hand
+ENT.TransmissionType = Glide.TRANSMISSION_TYPE.MANUAL
+
 if CLIENT then
     ENT.CameraOffset = Vector( -270, 0, 50 )
 

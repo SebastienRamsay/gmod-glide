@@ -34,6 +34,55 @@ local LaunchControlInput = {
     letGoWindow = 1
 }
 
+--[[
+    Launch control tuning storage.
+
+    Same story as the differential tuning in sv_differential.lua: these three
+    values only steer the server side engine, so they are kept off the network
+    to leave room in the vehicle's 32 Float network variable slots. `GetAfterfireIntensity`
+    and `GetLaunchControl` stay network variables, because clients do read them.
+
+    `ENT:SetupLaunchControl` writes them, and base_glide_car/init.lua saves and
+    restores them for the duplicator.
+]]
+
+--- The tune this vehicle's launch control runs on, created from
+--- Glide.LAUNCH_CONTROL_DEFAULTS if nothing has set it yet. Never returns nil.
+function ENT:GetLaunchControlTuning()
+    local tuning = self.launchControlTuning
+
+    if not tuning then
+        tuning = Glide.GetLaunchControlDefaults()
+        self.launchControlTuning = tuning
+    end
+
+    return tuning
+end
+
+function ENT:SetLaunchControlRPM( rpm )
+    self:GetLaunchControlTuning().rpm = rpm
+end
+
+function ENT:GetLaunchControlRPM()
+    return self:GetLaunchControlTuning().rpm
+end
+
+function ENT:SetLaunchControlBoost( boost )
+    self:GetLaunchControlTuning().boost = boost
+end
+
+function ENT:GetLaunchControlBoost()
+    return self:GetLaunchControlTuning().boost
+end
+
+function ENT:SetLaunchControlDuration( duration )
+    self:GetLaunchControlTuning().duration = duration
+end
+
+function ENT:GetLaunchControlDuration()
+    return self:GetLaunchControlTuning().duration
+end
+
 --- Turns launch control on or off for this vehicle, and sets how it behaves.
 --- `tuning` may set only some of `rpm`, `boost` and `duration`; whatever it
 --- leaves out comes from Glide.LAUNCH_CONTROL_DEFAULTS.

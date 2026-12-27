@@ -35,13 +35,34 @@ function ENT:OnPostInitialize()
     self:UpdateTransmissionMode()
 
     -- Same for the differential: it is part of the car, but the Transmission
-    -- Editor tool can change it (and tune it) on a car that is already spawned
-    self:SetupDifferential( self.DifferentialType or Glide.DIFFERENTIAL_TYPE.OPEN, self.DifferentialDefaults )
+    -- Editor tool can change it (and tune it) on a car that is already spawned.
+    -- A duplicated car gets back the tune it had when it was saved instead of
+    -- the one its class defines; see `ENT:OnEntityCopyTableFinish`.
+    local duplicated = self.duplicatedCarTuning
+    self.duplicatedCarTuning = nil
+
+    local differentialType = self.DifferentialType or Glide.DIFFERENTIAL_TYPE.OPEN
+    local differentialTuning = self.DifferentialDefaults
+    local launchControl = self.LaunchControl == true
+    local launchTuning = self.LaunchControlDefaults
+    local afterfire = self.Afterfire == true
+    local afterfireIntensity = self.AfterfireDefaults and self.AfterfireDefaults.intensity
+
+    if duplicated then
+        differentialType = duplicated.differentialType or differentialType
+        differentialTuning = duplicated.differential
+        launchControl = duplicated.launchControl == true
+        launchTuning = duplicated.launch
+        afterfire = duplicated.afterfire == true
+        afterfireIntensity = duplicated.afterfireIntensity
+    end
+
+    self:SetupDifferential( differentialType, differentialTuning )
 
     -- Launch control and afterfire are the same kind of thing: part of the car,
     -- tunable with the same tool
-    self:SetupLaunchControl( self.LaunchControl == true, self.LaunchControlDefaults )
-    self:SetupAfterfire( self.Afterfire == true, self.AfterfireDefaults and self.AfterfireDefaults.intensity )
+    self:SetupLaunchControl( launchControl, launchTuning )
+    self:SetupAfterfire( afterfire, afterfireIntensity )
 
     self:SetSteering( 0 )
     self:SetEngineRPM( 0 )
@@ -121,6 +142,46 @@ function ENT:OnPostInitialize()
         WireLib.TriggerOutput( self, "MaxGear", self.maxGear )
         WireLib.TriggerOutput( self, "Gear", 0 )
         WireLib.TriggerOutput( self, "EngineRPM", 0 )
+    end
+end
+
+--- Override this base class function.
+function ENT:OnEntityCopyTableFinish( data )
+    BaseClass.OnEntityCopyTableFinish( self, data )
+
+    -- The differential and launch control tunes are plain server side values
+    -- rather than network variables, so the duplicator has no idea they exist.
+    -- Write them out here, after the base class has trimmed the copy table, and
+    -- `ENT:OnDuplicated` hands them back to `ENT:OnPostInitialize`.
+    local differential = self:GetDifferentialTuning()
+    local launch = self:GetLaunchControlTuning()
+
+    data["CarTuning"] = {
+        differentialType = self:GetDifferentialType(),
+        differential = {
+            lockup = differential.lockup,
+            transfer = differential.transfer,
+            preload = differential.preload
+        },
+        launchControl = self:GetLaunchControl(),
+        launch = {
+            rpm = launch.rpm,
+            boost = launch.boost,
+            duration = launch.duration
+        },
+        afterfire = self:GetAfterfire(),
+        afterfireIntensity = self:GetAfterfireIntensity()
+    }
+end
+
+--- Override this base class function.
+function ENT:OnDuplicated( data )
+    BaseClass.OnDuplicated( self, data )
+
+    -- The vehicle doesn't exist yet as far as its subsystems are concerned.
+    -- Keep the tuning around and apply it in `ENT:OnPostInitialize`.
+    if type( data["CarTuning"] ) == "table" then
+        self.duplicatedCarTuning = data["CarTuning"]
     end
 end
 

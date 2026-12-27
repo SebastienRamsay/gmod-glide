@@ -21,11 +21,9 @@ ENT.UneditableNWVars = {
     SpringDamper = true,
 
     -- A tank puts its power on each of its tracks separately, so it has no axle
-    -- for a differential to work on
+    -- for a differential to work on. Only the type is a network variable; the
+    -- lockup/transfer/preload tune is server side only (sv_differential.lua)
     DifferentialType = true,
-    DifferentialLockup = true,
-    DifferentialTransfer = true,
-    DifferentialPreload = true,
 
     SideTractionMultiplier = true,
     SideTractionMaxAng = true,

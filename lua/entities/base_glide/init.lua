@@ -754,8 +754,13 @@ function ENT:Think()
 
     local phys = self:GetPhysicsObject()
 
-    -- Check physics object every 2 seconds
-    if time > selfTbl.nextPhysicsValidCheck then
+    -- Check physics object every 2 seconds. `nextPhysicsValidCheck` is set in
+    -- `ENT:Initialize`, but an entity can Think before that has finished (an
+    -- error part way through spawning, for example), so treat a missing value
+    -- as "check now" instead of comparing against nil.
+    local nextPhysicsCheck = selfTbl.nextPhysicsValidCheck
+
+    if not nextPhysicsCheck or time > nextPhysicsCheck then
         selfTbl.nextPhysicsValidCheck = time + 2
         selfTbl.hasValidPhysics = IsValid( phys )
         selfTbl.hasSleepingPhysics = selfTbl.hasValidPhysics and phys:IsAsleep()

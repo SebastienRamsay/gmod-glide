@@ -98,6 +98,14 @@ function ENT:SetupDataTables()
     local function AddFloatVar( key, min, max, category )
         order = order + 1
 
+        -- GMod hands out 32 slots per network variable type. When they are all
+        -- taken its own slot finder returns nothing, and `NetworkVar` then dies
+        -- deep inside entity.lua with "table index is nil" - which takes every
+        -- Glide vehicle down with it. Say what actually happened instead.
+        if self.IsDTVarSlotUsed and self:IsDTVarSlotUsed( "Float", 31 ) then
+            error( "Out of Float network variable slots: refusing to add \"" .. key .. "\"" )
+        end
+
         local editData = Either( uneditable[key] == true or category == nil, nil, {
             KeyName = key,
             Edit = { type = "Float", order = order, min = min, max = max, category = category }
@@ -150,19 +158,23 @@ function ENT:SetupDataTables()
     AddFloatVar( "SideTractionMax", 100, 5000, "#glide.editvar.traction" )
     AddFloatVar( "SideTractionMin", 100, 5000, "#glide.editvar.traction" )
 
-    -- Differential tuning. `DifferentialType` picks the behaviour, these decide
-    -- how aggressive it is. See Glide.DIFFERENTIAL_DEFAULTS for the values each
-    -- differential type starts with.
-    AddFloatVar( "DifferentialLockup", 0, 1, "#glide.editvar.differential" )
-    AddFloatVar( "DifferentialTransfer", 0, 1, "#glide.editvar.differential" )
-    AddFloatVar( "DifferentialPreload", 0, Glide.MAX_DIFFERENTIAL_PRELOAD, "#glide.editvar.differential" )
+    -- Differential tuning (lockup, transfer and preload) and the launch control
+    -- tune (rpm, boost and duration) are deliberately NOT network variables.
+    -- GMod gives an entity class only 32 slots per network variable type, and
+    -- the Floats here already take 31 of them: a 33rd makes `NetworkVar` fail
+    -- with "table index is nil" inside entity.lua, which kills every Glide
+    -- vehicle (base_glide_tank spends the last of the slots on `TrackSpeed`).
+    -- Those values only ever steer the server side simulation, and the
+    -- Transmission Editor reads them back from the server too, so they live on
+    -- the vehicle itself instead: see sv_differential.lua and
+    -- sv_launch_control.lua.
+    -- See Glide.DIFFERENTIAL_DEFAULTS for the values each differential type
+    -- starts with.
 
-    -- Launch control. `LaunchControl` switches it on for this car, the rest of
-    -- these decide what it does. See Glide.LAUNCH_CONTROL_DEFAULTS.
+    -- Launch control. `LaunchControl` switches it on for this car, and
+    -- `IsLaunchControlStaged` tells the clients a launch is being staged.
+    -- See Glide.LAUNCH_CONTROL_DEFAULTS for what a tuned launch does.
     AddBoolVar( "LaunchControl", "#glide.editvar.launch_control" )
-    AddFloatVar( "LaunchControlRPM", Glide.MIN_LAUNCH_CONTROL_RPM, Glide.MAX_LAUNCH_CONTROL_RPM, "#glide.editvar.launch_control" )
-    AddFloatVar( "LaunchControlBoost", Glide.MIN_LAUNCH_CONTROL_BOOST, Glide.MAX_LAUNCH_CONTROL_BOOST, "#glide.editvar.launch_control" )
-    AddFloatVar( "LaunchControlDuration", Glide.MIN_LAUNCH_CONTROL_DURATION, Glide.MAX_LAUNCH_CONTROL_DURATION, "#glide.editvar.launch_control" )
 
     -- Afterfire: the exhaust popping while the engine is being driven by the
     -- wheels instead of by the throttle. See Glide.AFTERFIRE_DEFAULTS.
@@ -351,14 +363,12 @@ if SERVER then
         TransmissionEfficiency = true,
         PowerDistribution = true,
 
-        DifferentialLockup = true,
-        DifferentialTransfer = true,
-        DifferentialPreload = true,
+        -- The differential's lockup/transfer/preload tune and the launch
+        -- control tune are saved by `ENT:OnEntityCopyTableFinish` instead, as
+        -- they are not network variables
+        DifferentialType = true,
 
         LaunchControl = true,
-        LaunchControlRPM = true,
-        LaunchControlBoost = true,
-        LaunchControlDuration = true,
 
         Afterfire = true,
         AfterfireIntensity = true,
@@ -366,7 +376,6 @@ if SERVER then
         TurboCharged = true,
         FastTransmission = true,
 
-        TransmissionType = true,
-        DifferentialType = true
+        TransmissionType = true
     }
 end

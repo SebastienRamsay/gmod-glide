@@ -101,6 +101,60 @@ local function WheelTransfer( speedDiff, gain, preload, transferLimit )
     return Clamp( transfer, -transferLimit, transferLimit )
 end
 
+--[[
+    Differential tuning storage.
+
+    `DifferentialType` is a network variable, because clients show it and the
+    duplicator restores it. The three tuning values underneath it are not, and
+    deliberately so: an entity class gets 32 network variable slots per type,
+    and Glide cars already need all but one of the Float slots for the values
+    the clients and the entity editor look at. Registering a 33rd Float makes
+    `NetworkVar` die inside entity.lua with "table index is nil", which takes
+    every Glide vehicle down with it.
+
+    A differential only ever steers the server side simulation, and the
+    Transmission Editor asks for these values from the server as well, so
+    nothing is lost by keeping them here. They are saved and restored for the
+    duplicator in base_glide_car/init.lua.
+]]
+
+--- The tuning table this vehicle's differential runs on, created from its
+--- differential type if nothing has tuned it yet. Never returns nil.
+function ENT:GetDifferentialTuning()
+    local tuning = self.differentialTuning
+
+    if not tuning then
+        tuning = Glide.GetDifferentialDefaults( self:GetDifferentialType() )
+        self.differentialTuning = tuning
+    end
+
+    return tuning
+end
+
+function ENT:SetDifferentialLockup( lockup )
+    self:GetDifferentialTuning().lockup = lockup
+end
+
+function ENT:GetDifferentialLockup()
+    return self:GetDifferentialTuning().lockup
+end
+
+function ENT:SetDifferentialTransfer( transfer )
+    self:GetDifferentialTuning().transfer = transfer
+end
+
+function ENT:GetDifferentialTransfer()
+    return self:GetDifferentialTuning().transfer
+end
+
+function ENT:SetDifferentialPreload( preload )
+    self:GetDifferentialTuning().preload = preload
+end
+
+function ENT:GetDifferentialPreload()
+    return self:GetDifferentialTuning().preload
+end
+
 --- Sets this vehicle's differential type and, unless `tuning` says otherwise,
 --- resets its tuning to the values that type starts with.
 --- `tuning` may set only some of `lockup`, `transfer` and `preload`; whatever

@@ -46,6 +46,25 @@ ENT.DifferentialType = Glide.DIFFERENTIAL_TYPE.OPEN
 -- change; the rest comes from Glide.DIFFERENTIAL_DEFAULTS.
 -- ENT.DifferentialDefaults = { lockup = 0.35, transfer = 0.45, preload = 300 }
 
+-- Does this vehicle have launch control? With it, holding the brake and the
+-- throttle at the same time from a standstill parks the car on its brakes with
+-- the engine held at its launch RPM, ready to take off when the brake comes
+-- off. Most cars don't have it; see Glide.LAUNCH_CONTROL_DEFAULTS.
+ENT.LaunchControl = false
+
+-- Optional. Same shape as Glide.LAUNCH_CONTROL_DEFAULTS, and the same rule:
+-- whatever this leaves out comes from those defaults.
+-- ENT.LaunchControlDefaults = { rpm = 0.7, boost = 1.1, duration = 2 }
+
+-- Does this vehicle's exhaust pop on the overrun? Off by default, because it is
+-- a loud modification a car has to ask for. The pops an engine makes when it
+-- comes off the redline are a separate thing and always happen.
+-- See Glide.AFTERFIRE_DEFAULTS.
+ENT.Afterfire = false
+
+-- Optional. { intensity = 0 to 1 }
+-- ENT.AfterfireDefaults = { intensity = 0.75 }
+
 DEFINE_BASECLASS( "base_glide" )
 
 --- Override this base class function.
@@ -62,6 +81,7 @@ function ENT:SetupDataTables()
     self:NetworkVar( "Int", "Gear" )
     self:NetworkVar( "Int", "TransmissionType" )
     self:NetworkVar( "Int", "DifferentialType" )
+    self:NetworkVar( "Bool", "IsLaunchControlStaged" )
     self:NetworkVar( "Float", "Steering" )
     self:NetworkVar( "Float", "EngineRPM" )
     self:NetworkVar( "Float", "EngineThrottle" )
@@ -136,6 +156,18 @@ function ENT:SetupDataTables()
     AddFloatVar( "DifferentialLockup", 0, 1, "#glide.editvar.differential" )
     AddFloatVar( "DifferentialTransfer", 0, 1, "#glide.editvar.differential" )
     AddFloatVar( "DifferentialPreload", 0, Glide.MAX_DIFFERENTIAL_PRELOAD, "#glide.editvar.differential" )
+
+    -- Launch control. `LaunchControl` switches it on for this car, the rest of
+    -- these decide what it does. See Glide.LAUNCH_CONTROL_DEFAULTS.
+    AddBoolVar( "LaunchControl", "#glide.editvar.launch_control" )
+    AddFloatVar( "LaunchControlRPM", Glide.MIN_LAUNCH_CONTROL_RPM, Glide.MAX_LAUNCH_CONTROL_RPM, "#glide.editvar.launch_control" )
+    AddFloatVar( "LaunchControlBoost", Glide.MIN_LAUNCH_CONTROL_BOOST, Glide.MAX_LAUNCH_CONTROL_BOOST, "#glide.editvar.launch_control" )
+    AddFloatVar( "LaunchControlDuration", Glide.MIN_LAUNCH_CONTROL_DURATION, Glide.MAX_LAUNCH_CONTROL_DURATION, "#glide.editvar.launch_control" )
+
+    -- Afterfire: the exhaust popping while the engine is being driven by the
+    -- wheels instead of by the throttle. See Glide.AFTERFIRE_DEFAULTS.
+    AddBoolVar( "Afterfire", "#glide.editvar.exhaust" )
+    AddFloatVar( "AfterfireIntensity", Glide.MIN_AFTERFIRE_INTENSITY, Glide.MAX_AFTERFIRE_INTENSITY, "#glide.editvar.exhaust" )
 
     if SERVER then
         -- Callback used to change the wheel radius
@@ -322,6 +354,14 @@ if SERVER then
         DifferentialLockup = true,
         DifferentialTransfer = true,
         DifferentialPreload = true,
+
+        LaunchControl = true,
+        LaunchControlRPM = true,
+        LaunchControlBoost = true,
+        LaunchControlDuration = true,
+
+        Afterfire = true,
+        AfterfireIntensity = true,
 
         TurboCharged = true,
         FastTransmission = true,

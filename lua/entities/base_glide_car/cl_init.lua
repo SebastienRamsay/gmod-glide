@@ -15,6 +15,15 @@ end
 function ENT:OnGearChange( _, _, gear )
     if self.lastGear then
         self.doWobble = gear > 1 and gear > self.lastGear
+
+        -- A downshift with the throttle off shoves an extra gulp of air through
+        -- the exhaust, which is worth an extra pop or two to an afterfire tune
+        if
+            self:GetAfterfire() and gear > 0 and gear < self.lastGear and
+            self:GetEngineThrottle() < 0.2 and self.rpmFraction and self.rpmFraction > 0.4
+        then
+            self.afterfireBurst = ( self.afterfireBurst or 0 ) + 2
+        end
     end
 
     self.lastGear = gear
@@ -276,6 +285,9 @@ function ENT:OnUpdateSounds()
         end
     end
 
+    -- Afterfire pops on the overrun
+    self:UpdateAfterfire()
+
     -- Handle damaged engine sounds
     if health < 0.4 then
         if sounds.runDamaged then
@@ -382,18 +394,92 @@ function ENT:OnUpdateMisc()
     end
 end
 
+-- Afterfire: an engine that has been taken off the throttle keeps sucking air
+-- through a hot exhaust, which pops and bangs. How much it does is the car's
+-- afterfire tune (Glide.AFTERFIRE_DEFAULTS), worked out here on the client
+-- because that is what decides where the pops are heard from.
+local AfterfireTuning = {
+    -- Revs (as a fraction of the way between idle and redline) the engine has to
+    -- be above for an afterfire to light off at all
+    minRPM = 0.4,
+
+    -- Throttle below which the engine counts as off the throttle
+    maxThrottle = 0.2,
+
+    -- Throttle the driver has to have been above for lifting off to start a
+    -- burst of pops
+    liftOffThrottle = 0.35,
+
+    -- Revs needed to keep popping along without a lift off to start it
+    trailRPM = 0.55,
+
+    -- Seconds between pops at intensity 0 and intensity 1
+    slowDelay = 0.6,
+    fastDelay = 0.14
+}
+
+--- Works out whether this engine's exhaust should pop this frame, and plays it.
+--- Called from OnUpdateSounds.
+function ENT:UpdateAfterfire()
+    local throttle = self:GetEngineThrottle()
+    local intensity = self:GetAfterfire() and self:GetAfterfireIntensity() or 0
+
+    -- A wrecked engine already pops on its own, and there is nothing to burn
+    -- anywhere near idle
+    if intensity <= 0 or not self:IsEngineOn() or self:GetEngineHealth() < 0.3 then
+        self.afterfireBurst = 0
+        self.afterfireArmed = false
+        return
+    end
+
+    -- Lifting off the throttle is what starts a burst of pops, so the engine is
+    -- armed for one while the driver's foot is down
+    if throttle > AfterfireTuning.liftOffThrottle then
+        self.afterfireArmed = true
+    end
+
+    local rpmFraction = self.rpmFraction or 0
+
+    if rpmFraction < AfterfireTuning.minRPM or throttle > AfterfireTuning.maxThrottle then
+        self.afterfireBurst = 0
+        return
+    end
+
+    if self.afterfireArmed then
+        self.afterfireArmed = false
+        self.afterfireBurst = 1 + math.Round( intensity * 4 )
+    end
+
+    local burst = self.afterfireBurst or 0
+
+    -- Once the burst is spent the engine keeps up a slower trail of pops for as
+    -- long as it is being driven by the wheels instead of by the driver's foot
+    if burst <= 0 and rpmFraction < AfterfireTuning.trailRPM then return end
+
+    local now = CurTime()
+
+    if now < ( self.afterfireNext or 0 ) then return end
+
+    self.afterfireBurst = math.max( 0, burst - 1 )
+    self.afterfireNext = now + Lerp( intensity, AfterfireTuning.slowDelay, AfterfireTuning.fastDelay ) * math.Rand( 0.6, 1.5 )
+
+    self:DoExhaustPop( Lerp( intensity, 0.3, 1 ), math.Rand( 90, 110 ) + intensity * 20 )
+end
+
 local DEFAULT_EXHAUST_ANG = Angle()
 local EXHAUST_COLOR = Color( 255, 190, 100 )
 
-function ENT:DoExhaustPop()
+--- Makes the exhaust bang once. `volume` and `pitch` are optional: an afterfire
+--- tune pops quieter and more often than an engine coming off the redline.
+function ENT:DoExhaustPop( volume, pitch )
     if self:GetEngineHealth() < 0.3 then
-        Glide.PlaySoundSet( "Glide.Damaged.ExhaustPop", self )
+        Glide.PlaySoundSet( "Glide.Damaged.ExhaustPop", self, volume, pitch )
 
     elseif self.ExhaustPopSound == "" then
         return
     end
 
-    Glide.PlaySoundSet( self.ExhaustPopSound, self )
+    Glide.PlaySoundSet( self.ExhaustPopSound, self, volume, pitch )
 
     local eff = EffectData()
     eff:SetEntity( self )
@@ -638,4 +724,24 @@ function ENT:DrawVehicleHUD( screenW, screenH )
 
     -- Current gear
     DrawDataBox( GEAR_LABELS[self:GetGear()] or self:GetGear(), cornerRadius, x + size * 0.5, y + size * 0.78, size * 0.2, size * 0.1 )
+
+    -- Launch control: the car is parked on its brakes with the engine held at
+    -- its launch RPM, waiting for the driver to let go of the brake pedal
+    if self:GetIsLaunchControlStaged() then
+        surface.SetFont( "GlideHUD" )
+
+        local warning = Glide.GetLanguageText( "hud.launch_control" )
+        local warningW, warningH = surface.GetTextSize( warning )
+
+        warningW = warningW + screenH * 0.01
+        warningH = warningH + screenH * 0.01
+
+        local warningX = x + ( size * 0.5 ) - ( warningW * 0.5 )
+        local warningY = y - warningH - size * 0.02
+
+        surface.SetDrawColor( 255, 190, 60, 200 )
+        surface.DrawRect( warningX, warningY, warningW, warningH )
+
+        SimpleText( warning, "GlideHUD", warningX + warningW * 0.5, warningY + warningH * 0.5, colors.icon, 1, 1 )
+    end
 end

@@ -99,6 +99,48 @@ function Glide.GetDifferentialDefaults( wanted )
     return { lockup = defaults.lockup, transfer = defaults.transfer, preload = defaults.preload }
 end
 
+-- Launch control. The driver holds the brake and the throttle at the same time
+-- from a standstill: the car sits on its brakes with the engine held at its
+-- launch RPM, and takes off with a shove the moment the brake comes off.
+-- Cars start without it - set ENT.LaunchControl = true on cars that have it, or
+-- switch it on with the Transmission Editor tool.
+--
+-- rpm      - 0.3 to 1, what fraction of the redline the engine is held at while
+--            the launch is staged
+-- boost    - 0.5 to 2, torque multiplier for the launch itself; 1 means the
+--            launch gets no shove at all, which is a useful way to keep a
+--            high powered car from lighting up its tyres off the line
+-- duration - how many seconds that shove lasts once the brake is let go
+Glide.LAUNCH_CONTROL_DEFAULTS = { rpm = 0.8, boost = 1.3, duration = 1.5 }
+
+-- Launch control tuning bounds, shared by the setup function and the editors
+Glide.MIN_LAUNCH_CONTROL_RPM = 0.3
+Glide.MAX_LAUNCH_CONTROL_RPM = 1
+Glide.MIN_LAUNCH_CONTROL_BOOST = 0.5
+Glide.MAX_LAUNCH_CONTROL_BOOST = 2
+Glide.MIN_LAUNCH_CONTROL_DURATION = 0.2
+Glide.MAX_LAUNCH_CONTROL_DURATION = 5
+
+--- Returns a copy of the launch control values a car starts with.
+function Glide.GetLaunchControlDefaults()
+    local defaults = Glide.LAUNCH_CONTROL_DEFAULTS
+
+    return { rpm = defaults.rpm, boost = defaults.boost, duration = defaults.duration }
+end
+
+-- Afterfire. The exhaust pops and bangs while the engine is being driven by the
+-- wheels instead of by the throttle - lifting off, or braking with the revs up.
+-- Off by default: cars that want it set ENT.Afterfire = true, or get it from the
+-- Transmission Editor tool.
+--
+-- intensity - 0 to 1, how loud the pops are, how many come out of a single
+--             lift of the throttle, and how fast they follow each other
+Glide.AFTERFIRE_DEFAULTS = { intensity = 0.5 }
+
+-- Afterfire tuning bounds
+Glide.MIN_AFTERFIRE_INTENSITY = 0
+Glide.MAX_AFTERFIRE_INTENSITY = 1
+
 -- Max. seats a single vehicle can have
 Glide.MAX_SEATS = 10
 

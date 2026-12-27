@@ -16,7 +16,17 @@ TOOL.ClientConVar = {
     diff_type = 0,
     diff_lockup = 0.35,
     diff_transfer = 0.45,
-    diff_preload = 300
+    diff_preload = 300,
+
+    -- Launch control and afterfire settings. See Glide.LAUNCH_CONTROL_DEFAULTS
+    -- and Glide.AFTERFIRE_DEFAULTS.
+    launch_control = 0,
+    launch_rpm = 0.8,
+    launch_boost = 1.3,
+    launch_duration = 1.5,
+
+    afterfire = 0,
+    afterfire_intensity = 0.5
 }
 
 -- Labels for Glide.TRANSMISSION_TYPE
@@ -140,6 +150,26 @@ function TOOL:LeftClick( trace )
             } )
         end
 
+        -- Launch control and the afterfire tune are options on the car too, so
+        -- they are set here the same way
+        if vehicle.SetupLaunchControl then
+            vehicle:SetupLaunchControl(
+                self:GetClientNumber( "launch_control" ) > 0,
+                {
+                    rpm = self:GetClientNumber( "launch_rpm" ),
+                    boost = self:GetClientNumber( "launch_boost" ),
+                    duration = self:GetClientNumber( "launch_duration" )
+                }
+            )
+        end
+
+        if vehicle.SetupAfterfire then
+            vehicle:SetupAfterfire(
+                self:GetClientNumber( "afterfire" ) > 0,
+                self:GetClientNumber( "afterfire_intensity" )
+            )
+        end
+
         local data = self:GetClientInfo( "gearlist" )
         data = StringToGearList( data )
         return ApplyTransmissionData( self:GetOwner(), vehicle, data )
@@ -169,6 +199,18 @@ function TOOL:RightClick( trace )
 
         if vehicle.GetDifferentialType then
             owner:ConCommand( "glide_transmission_editor_diff_type " .. vehicle:GetDifferentialType() )
+        end
+
+        if vehicle.GetLaunchControl then
+            owner:ConCommand( "glide_transmission_editor_launch_control " .. ( vehicle:GetLaunchControl() and 1 or 0 ) )
+            owner:ConCommand( "glide_transmission_editor_launch_rpm " .. vehicle:GetLaunchControlRPM() )
+            owner:ConCommand( "glide_transmission_editor_launch_boost " .. vehicle:GetLaunchControlBoost() )
+            owner:ConCommand( "glide_transmission_editor_launch_duration " .. vehicle:GetLaunchControlDuration() )
+        end
+
+        if vehicle.GetAfterfire then
+            owner:ConCommand( "glide_transmission_editor_afterfire " .. ( vehicle:GetAfterfire() and 1 or 0 ) )
+            owner:ConCommand( "glide_transmission_editor_afterfire_intensity " .. vehicle:GetAfterfireIntensity() )
         end
 
         -- Rebuild the tool panel with whatever was just copied. Only needed
@@ -206,6 +248,26 @@ function TOOL:Reload( trace )
             owner:ConCommand( "glide_transmission_editor_diff_preload " .. defaults.preload )
             owner:ConCommand( "glide_transmission_editor_diff_type " .. defaultDiffType )
             owner:ConCommand( "glide_transmission_editor_refresh" )
+        end
+
+        -- ...and the launch control and afterfire tunes. Whatever the car was
+        -- built with is what they go back to.
+        if vehicle.SetupLaunchControl then
+            vehicle:SetupLaunchControl( vehicle.LaunchControl == true, vehicle.LaunchControlDefaults )
+
+            local owner = self:GetOwner()
+            owner:ConCommand( "glide_transmission_editor_launch_control " .. ( vehicle:GetLaunchControl() and 1 or 0 ) )
+            owner:ConCommand( "glide_transmission_editor_launch_rpm " .. vehicle:GetLaunchControlRPM() )
+            owner:ConCommand( "glide_transmission_editor_launch_boost " .. vehicle:GetLaunchControlBoost() )
+            owner:ConCommand( "glide_transmission_editor_launch_duration " .. vehicle:GetLaunchControlDuration() )
+        end
+
+        if vehicle.SetupAfterfire then
+            vehicle:SetupAfterfire( vehicle.Afterfire == true, vehicle.AfterfireDefaults and vehicle.AfterfireDefaults.intensity )
+
+            local owner = self:GetOwner()
+            owner:ConCommand( "glide_transmission_editor_afterfire " .. ( vehicle:GetAfterfire() and 1 or 0 ) )
+            owner:ConCommand( "glide_transmission_editor_afterfire_intensity " .. vehicle:GetAfterfireIntensity() )
         end
     end
 
@@ -326,9 +388,8 @@ function Glide.RefreshTransmissionToolPanel()
 
     panel:Help( "#tool.glide_transmission_editor.diff_desc" )
 
-    -- How much this differential fights the two wheels of an axle spinning at
-    -- different speeds
-    local function AddDiffSlider( label, desc, cvarName, min, max, decimals )
+    -- A slider bound to one of the tool's convars
+    local function AddTuneSlider( label, desc, cvarName, min, max, decimals )
         local slider = vgui.Create( "DNumSlider", panel )
         slider:Dock( TOP )
         slider:SetTall( 28 )
@@ -346,9 +407,38 @@ function Glide.RefreshTransmissionToolPanel()
         return slider
     end
 
-    AddDiffSlider( "#tool.glide_transmission_editor.diff_lockup", "#tool.glide_transmission_editor.diff_lockup_desc", DIFF_TUNING_CVARS.lockup, 0, 1, 2 )
-    AddDiffSlider( "#tool.glide_transmission_editor.diff_transfer", "#tool.glide_transmission_editor.diff_transfer_desc", DIFF_TUNING_CVARS.transfer, 0, 1, 2 )
-    AddDiffSlider( "#tool.glide_transmission_editor.diff_preload", "#tool.glide_transmission_editor.diff_preload_desc", DIFF_TUNING_CVARS.preload, 0, Glide.MAX_DIFFERENTIAL_PRELOAD, 0 )
+    AddTuneSlider( "#tool.glide_transmission_editor.diff_lockup", "#tool.glide_transmission_editor.diff_lockup_desc", DIFF_TUNING_CVARS.lockup, 0, 1, 2 )
+    AddTuneSlider( "#tool.glide_transmission_editor.diff_transfer", "#tool.glide_transmission_editor.diff_transfer_desc", DIFF_TUNING_CVARS.transfer, 0, 1, 2 )
+    AddTuneSlider( "#tool.glide_transmission_editor.diff_preload", "#tool.glide_transmission_editor.diff_preload_desc", DIFF_TUNING_CVARS.preload, 0, Glide.MAX_DIFFERENTIAL_PRELOAD, 0 )
+
+    panel:Help( "#tool.glide_transmission_editor.launch_header" )
+
+    -- A checkbox bound to one of the tool's convars. These are the 0/1 switches,
+    -- with the sliders below each one tuning how the feature behaves.
+    local function AddTuneCheckbox( label, desc, cvarName )
+        local checkbox = vgui.Create( "DCheckBoxLabel", panel )
+        checkbox:SetText( label )
+        checkbox:SetConVar( cvarName )
+        checkbox:Dock( TOP )
+        checkbox:DockMargin( 6, 4, 6, 4 )
+        checkbox:SetTooltip( language.GetPhrase( desc ) )
+        panel:AddItem( checkbox )
+
+        return checkbox
+    end
+
+    -- Launch control. Only cars with an engine and gears have it.
+    AddTuneCheckbox( "#tool.glide_transmission_editor.launch", "#tool.glide_transmission_editor.launch_header_desc", "glide_transmission_editor_launch_control" )
+    AddTuneSlider( "#tool.glide_transmission_editor.launch_rpm", "#tool.glide_transmission_editor.launch_rpm_desc", "glide_transmission_editor_launch_rpm", Glide.MIN_LAUNCH_CONTROL_RPM, Glide.MAX_LAUNCH_CONTROL_RPM, 2 )
+    AddTuneSlider( "#tool.glide_transmission_editor.launch_boost", "#tool.glide_transmission_editor.launch_boost_desc", "glide_transmission_editor_launch_boost", Glide.MIN_LAUNCH_CONTROL_BOOST, Glide.MAX_LAUNCH_CONTROL_BOOST, 2 )
+    AddTuneSlider( "#tool.glide_transmission_editor.launch_duration", "#tool.glide_transmission_editor.launch_duration_desc", "glide_transmission_editor_launch_duration", Glide.MIN_LAUNCH_CONTROL_DURATION, Glide.MAX_LAUNCH_CONTROL_DURATION, 2 )
+
+    -- How launch control works, spelled out because it is not obvious from the
+    -- tool window alone
+    panel:Help( "#tool.glide_transmission_editor.launch_header_desc" )
+
+    AddTuneCheckbox( "#tool.glide_transmission_editor.afterfire", "#tool.glide_transmission_editor.afterfire_desc", "glide_transmission_editor_afterfire" )
+    AddTuneSlider( "#tool.glide_transmission_editor.afterfire_intensity", "#tool.glide_transmission_editor.afterfire_intensity_desc", "glide_transmission_editor_afterfire_intensity", Glide.MIN_AFTERFIRE_INTENSITY, Glide.MAX_AFTERFIRE_INTENSITY, 2 )
 
     local cvarData = GetConVar( "glide_transmission_editor_gearlist" )
     if not cvarData then return end

@@ -6,6 +6,7 @@ DEFINE_BASECLASS( "base_glide" )
 include( "shared.lua" )
 include( "sv_engine.lua" )
 include( "sv_differential.lua" )
+include( "sv_launch_control.lua" )
 
 duplicator.RegisterEntityClass( "base_glide_car", Glide.VehicleFactory, "Data" )
 
@@ -36,6 +37,11 @@ function ENT:OnPostInitialize()
     -- Same for the differential: it is part of the car, but the Transmission
     -- Editor tool can change it (and tune it) on a car that is already spawned
     self:SetupDifferential( self.DifferentialType or Glide.DIFFERENTIAL_TYPE.OPEN, self.DifferentialDefaults )
+
+    -- Launch control and afterfire are the same kind of thing: part of the car,
+    -- tunable with the same tool
+    self:SetupLaunchControl( self.LaunchControl == true, self.LaunchControlDefaults )
+    self:SetupAfterfire( self.Afterfire == true, self.AfterfireDefaults and self.AfterfireDefaults.intensity )
 
     self:SetSteering( 0 )
     self:SetEngineRPM( 0 )
@@ -229,6 +235,14 @@ function ENT:TurnOff()
     self.clutch = 1
     self.availableFrontTorque = 0
     self.availableRearTorque = 0
+
+    -- A launch that was being staged goes nowhere when the engine stops, and
+    -- the driver deserves to get their HUD warning back
+    self.launchStageTime = nil
+    self.launchWaitTime = 0
+    self.launchTimer = 0
+    self.isLaunchControlStaged = false
+    self:SetIsLaunchControlStaged( false )
 end
 
 --- Override this base class function.

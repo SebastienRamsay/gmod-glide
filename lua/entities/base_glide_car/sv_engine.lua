@@ -26,6 +26,16 @@ function ENT:EngineInit()
     self.groundedCount = 0
     self.burnout = 0
 
+    -- Launch control. `launchStageTime` counts how long the current launch has
+    -- been held for, `launchWaitTime` the moment or two after it has been let
+    -- go, `launchTimer` counts down the shove it gets. All three are looked
+    -- after by LaunchControlThink.
+    self.launchStageTime = nil
+    self.launchWaitTime = 0
+    self.launchTimer = 0
+    self.isLaunchControlStaged = false
+    self:SetIsLaunchControlStaged( false )
+
     self.frontBrake = 0
     self.rearBrake = 0
     self.availableFrontTorque = 0
@@ -421,6 +431,11 @@ function ENT:EngineThink( dt, selfTbl )
     inputBrake = self:GetInputFloat( 1, "brake", selfTbl )
     inputHandbrake = self:GetInputBool( 1, "handbrake", selfTbl )
 
+    -- Is the driver staging a launch? This has to happen before the gearbox
+    -- picks a gear, because holding the brake pedal at walking pace normally
+    -- means "reverse"
+    local isStagingLaunch = self:LaunchControlThink( dt, selfTbl, inputThrottle, inputBrake )
+
     if amphibiousMode then
         selfTbl.burnout = 0
         self:BoatEngineThink( dt )
@@ -432,6 +447,17 @@ function ENT:EngineThink( dt, selfTbl )
         elseif inputBrake > 0 then
             self:ResetGear( -1 )
         end
+
+    elseif isStagingLaunch then
+        -- A launch is staged in first gear. An automatic box reads a brake
+        -- pedal held down at walking pace as "reverse", which is not what the
+        -- driver staging a launch means.
+        if not selfTbl.inputManualShift then
+            self:SwitchGear( 1, 0 )
+        end
+
+        -- Any burnout the driver was already spinning up is over
+        selfTbl.burnout = 0
 
     elseif selfTbl.burnout > 0 then
         if not selfTbl.inputManualShift then
@@ -489,8 +515,23 @@ function ENT:EngineThink( dt, selfTbl )
         manualCheck = false
     end
 
+    -- Launch control staging: the brakes hold the car, and the clutch is kept
+    -- out so the engine can rev against its launch limit instead of pulling on
+    -- wheels that are not going anywhere. Manual boxes already have the clutch
+    -- pedal held in by the driver, which is what staging one of those looks like.
+    if isStagingLaunch then
+        selfTbl.frontBrake = 1
+        selfTbl.rearBrake = 1
+
+        selfTbl.frontTractionMult = 1
+        selfTbl.rearTractionMult = 1
+
+        if not selfTbl.inputManualShift then
+            clutch = 1
+        end
+
     -- Do a burnout when holding down the throttle and brake inputs
-    if manualCheck and inputThrottle > 0.1 and inputBrake > 0.1 and Abs( selfTbl.forwardSpeed ) < 50 then
+    elseif manualCheck and inputThrottle > 0.1 and inputBrake > 0.1 and Abs( selfTbl.forwardSpeed ) < 50 then
         selfTbl.burnout = Approach( selfTbl.burnout, 1, dt * 2 )
 
         clutch = 0
@@ -603,15 +644,18 @@ function ENT:EngineThink( dt, selfTbl )
         availableTorque = availableTorque - engineBrakeTorque * ( 1 - throttle ) * 0.5
     end
 
-    -- Limit the engine RPM, check if it's redlining
+    -- Limit the engine RPM, check if it's redlining. While a launch is being
+    -- staged the engine is held at its launch RPM rather than at the redline, so
+    -- the revs bounce off that instead.
     local maxRPM = self:GetMaxRPM()
+    local limiterRPM = self:GetRevLimiterRPM( selfTbl )
 
-    if rpm > maxRPM then
-        if rpm > maxRPM * 1.2 then
+    if rpm > limiterRPM then
+        if rpm > limiterRPM * 1.2 then
             availableTorque = 0
         end
 
-        rpm = maxRPM
+        rpm = limiterRPM
 
         if gear ~= selfTbl.maxGear or selfTbl.groundedCount < selfTbl.wheelCount then
             isRedlining = true
@@ -628,6 +672,13 @@ function ENT:EngineThink( dt, selfTbl )
 
     if selfTbl.burnout > 0 then
         availableTorque = availableTorque + availableTorque * selfTbl.burnout * 0.1
+    end
+
+    -- Launch control: with the launch staged, the gears and the revs are already
+    -- where they need to be, so the launch itself is just extra torque for as
+    -- long as the clutch takes up.
+    if selfTbl.launchTimer and selfTbl.launchTimer > 0 and availableTorque > 0 then
+        availableTorque = availableTorque * self:GetLaunchControlBoost()
     end
 
     -- Fuel consumption

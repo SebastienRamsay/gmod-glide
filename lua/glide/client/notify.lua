@@ -159,7 +159,8 @@ hook.Add( "Glide_OnLocalEnterVehicle", "Glide.ShowVehicleTips", function( _, sea
             -- Cars have their own gearbox, tell the driver how to shift it
             local transmissionTips = {
                 [Glide.TRANSMISSION_TYPE.MANUAL] = "#glide.notify.tip.transmission_manual",
-                [Glide.TRANSMISSION_TYPE.SEQUENTIAL] = "#glide.notify.tip.transmission_sequential"
+                [Glide.TRANSMISSION_TYPE.SEQUENTIAL] = "#glide.notify.tip.transmission_sequential",
+                [Glide.TRANSMISSION_TYPE.DUAL_CLUTCH] = "#glide.notify.tip.transmission_dual_clutch"
             }
 
             local tip = transmissionTips[ veh:GetTransmissionType() ]

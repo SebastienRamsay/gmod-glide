@@ -25,7 +25,15 @@ Glide.TRANSMISSION_TYPE = {
     -- The driver shifts one gate at a time with the shift up/down keys
     -- (Reverse - Neutral - 1 - 2 - 3 - ...). The clutch is only needed to
     -- move between reverse/neutral and the first forward gear.
-    SEQUENTIAL = 2
+    SEQUENTIAL = 2,
+
+    -- A dual clutch box (DSG): two clutches, one per shaft, so the next gear is
+    -- already meshed and waiting on the shaft that is not driving. The driver
+    -- treats it like an automatic - there is no clutch pedal, and the shift keys
+    -- do nothing - but it swaps gears far quicker, and barely drops the torque
+    -- going to the wheels while it does. See Glide.DUAL_CLUTCH_DEFAULTS for how
+    -- hard it shifts.
+    DUAL_CLUTCH = 3
 }
 
 --- Returns true if `wanted` is one of the values in Glide.TRANSMISSION_TYPE.
@@ -35,6 +43,40 @@ function Glide.IsValidTransmissionType( wanted )
     end
 
     return false
+end
+
+--- Returns true if a gearbox of this type picks its own gears, and the driver
+--- never has to work a clutch pedal or a gate to get the car moving. Manual and
+--- sequential boxes need the driver; automatic and dual clutch boxes do not.
+function Glide.ShiftsItself( transmissionType )
+    return transmissionType == Glide.TRANSMISSION_TYPE.AUTOMATIC
+        or transmissionType == Glide.TRANSMISSION_TYPE.DUAL_CLUTCH
+end
+
+-- Dual clutch tuning. A car only uses these when its gearbox is a dual clutch
+-- box (Glide.TRANSMISSION_TYPE.DUAL_CLUTCH), either because the car sets
+-- ENT.TransmissionType itself or because the Transmission Editor gave it one.
+--
+-- shiftTime  - seconds a swap takes when the gear it wants is already sitting
+--              preselected on the idle shaft. Downshifts, skipped gears and
+--              reverse take longer than this.
+-- torqueFill - 0 to 1, how much of the engine's torque keeps pulling on the
+--              wheels while the two clutches cross over. 1 is a seamless shift;
+--              0 is the full cut of torque a single clutch automatic makes.
+-- revMatch   - 0 to 1, how hard the box blips the engine to the revs of the
+--              gear it is picking up. Left low, the shift finishes with the
+--              engine in the wrong place and you feel it.
+Glide.DUAL_CLUTCH_DEFAULTS = { shiftTime = 0.12, torqueFill = 0.85, revMatch = 0.8 }
+
+-- Dual clutch tuning bounds, shared by the setup function and the editors
+Glide.MIN_DUAL_CLUTCH_SHIFT_TIME = 0.02
+Glide.MAX_DUAL_CLUTCH_SHIFT_TIME = 0.6
+
+--- Returns a copy of the dual clutch values a car starts with.
+function Glide.GetDualClutchDefaults()
+    local defaults = Glide.DUAL_CLUTCH_DEFAULTS
+
+    return { shiftTime = defaults.shiftTime, torqueFill = defaults.torqueFill, revMatch = defaults.revMatch }
 end
 
 -- Differential types. Set `ENT.DifferentialType` on your car to change how the

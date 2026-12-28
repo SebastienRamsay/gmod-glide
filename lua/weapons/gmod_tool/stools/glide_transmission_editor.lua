@@ -18,6 +18,12 @@ TOOL.ClientConVar = {
     diff_transfer = 0.45,
     diff_preload = 300,
 
+    -- Dual clutch gearbox settings. Only cars whose gearbox is a dual clutch
+    -- box use these. See Glide.DUAL_CLUTCH_DEFAULTS.
+    dct_shift_time = 0.12,
+    dct_torque_fill = 0.85,
+    dct_rev_match = 0.8,
+
     -- Launch control and afterfire settings. See Glide.LAUNCH_CONTROL_DEFAULTS
     -- and Glide.AFTERFIRE_DEFAULTS.
     launch_control = 0,
@@ -33,7 +39,8 @@ TOOL.ClientConVar = {
 local TRANSMISSION_TYPES = {
     { value = 0, label = "#tool.glide_transmission_editor.type.auto" },
     { value = 1, label = "#tool.glide_transmission_editor.type.manual" },
-    { value = 2, label = "#tool.glide_transmission_editor.type.sequential" }
+    { value = 2, label = "#tool.glide_transmission_editor.type.sequential" },
+    { value = 3, label = "#tool.glide_transmission_editor.type.dual_clutch" }
 }
 
 -- Labels for Glide.DIFFERENTIAL_TYPE
@@ -150,6 +157,17 @@ function TOOL:LeftClick( trace )
             } )
         end
 
+        -- A dual clutch box has a tune of its own: how quick its swaps are, how
+        -- much torque keeps coming through them, and whether it blips the revs.
+        -- Cars with any other gearbox ignore it.
+        if vehicle.SetupDualClutch then
+            vehicle:SetupDualClutch( {
+                shiftTime = self:GetClientNumber( "dct_shift_time" ),
+                torqueFill = self:GetClientNumber( "dct_torque_fill" ),
+                revMatch = self:GetClientNumber( "dct_rev_match" )
+            } )
+        end
+
         -- Launch control and the afterfire tune are options on the car too, so
         -- they are set here the same way
         if vehicle.SetupLaunchControl then
@@ -201,6 +219,14 @@ function TOOL:RightClick( trace )
             owner:ConCommand( "glide_transmission_editor_diff_type " .. vehicle:GetDifferentialType() )
         end
 
+        if vehicle.GetDualClutchTuning then
+            local dualClutch = vehicle:GetDualClutchTuning()
+
+            owner:ConCommand( "glide_transmission_editor_dct_shift_time " .. dualClutch.shiftTime )
+            owner:ConCommand( "glide_transmission_editor_dct_torque_fill " .. dualClutch.torqueFill )
+            owner:ConCommand( "glide_transmission_editor_dct_rev_match " .. dualClutch.revMatch )
+        end
+
         if vehicle.GetLaunchControl then
             owner:ConCommand( "glide_transmission_editor_launch_control " .. ( vehicle:GetLaunchControl() and 1 or 0 ) )
             owner:ConCommand( "glide_transmission_editor_launch_rpm " .. vehicle:GetLaunchControlRPM() )
@@ -250,6 +276,20 @@ function TOOL:Reload( trace )
             owner:ConCommand( "glide_transmission_editor_refresh" )
         end
 
+        -- ...and the dual clutch tune. A car that is not a dual clutch box still
+        -- gets its sliders back to sane values, so the tool never shows a tune
+        -- the car is not running.
+        if vehicle.SetupDualClutch then
+            vehicle:SetupDualClutch( vehicle.DualClutchDefaults )
+
+            local owner = self:GetOwner()
+            local dualClutch = vehicle:GetDualClutchTuning()
+
+            owner:ConCommand( "glide_transmission_editor_dct_shift_time " .. dualClutch.shiftTime )
+            owner:ConCommand( "glide_transmission_editor_dct_torque_fill " .. dualClutch.torqueFill )
+            owner:ConCommand( "glide_transmission_editor_dct_rev_match " .. dualClutch.revMatch )
+        end
+
         -- ...and the launch control and afterfire tunes. Whatever the car was
         -- built with is what they go back to.
         if vehicle.SetupLaunchControl then
@@ -283,12 +323,19 @@ local DIFF_TUNING_CVARS = {
     preload = "glide_transmission_editor_diff_preload"
 }
 
---- Move the differential tuning sliders to `tuning`, then rebuild the panel so
---- the sliders show the new values.
-local function SetDiffTuningCvars( tuning )
+-- The dual clutch tuning sliders, and the convars they are bound to
+local DCT_TUNING_CVARS = {
+    shiftTime = "glide_transmission_editor_dct_shift_time",
+    torqueFill = "glide_transmission_editor_dct_torque_fill",
+    revMatch = "glide_transmission_editor_dct_rev_match"
+}
+
+--- Move a set of tuning sliders to `tuning`, then rebuild the panel so the
+--- sliders show the new values.
+local function SetTuningCvars( cvarNames, tuning )
     Glide._isChangingTransmissionToolCvar = true
 
-    for key, cvarName in pairs( DIFF_TUNING_CVARS ) do
+    for key, cvarName in pairs( cvarNames ) do
         local cvar = GetConVar( cvarName )
 
         if cvar then
@@ -341,6 +388,15 @@ function Glide.RefreshTransmissionToolPanel()
         Glide._isChangingTransmissionToolCvar = true
         cvarType:SetInt( value )
         Glide._isChangingTransmissionToolCvar = nil
+
+        -- A gearbox is only worth tuning if the car has one, so moving to a dual
+        -- clutch box puts its sliders at the values a box like that starts with.
+        -- Moving to any other gearbox hides them again.
+        if value == Glide.TRANSMISSION_TYPE.DUAL_CLUTCH then
+            SetTuningCvars( DCT_TUNING_CVARS, Glide.GetDualClutchDefaults() )
+        else
+            Glide.RefreshTransmissionToolPanel()
+        end
     end
 
     panel:Help( "#tool.glide_transmission_editor.diff_header" )
@@ -383,7 +439,7 @@ function Glide.RefreshTransmissionToolPanel()
         -- Every differential type comes with a clutch pack set up for it, so
         -- the sliders below move to the values this type starts with. They can
         -- be fine tuned from there.
-        SetDiffTuningCvars( Glide.GetDifferentialDefaults( value ) )
+        SetTuningCvars( DIFF_TUNING_CVARS, Glide.GetDifferentialDefaults( value ) )
     end
 
     panel:Help( "#tool.glide_transmission_editor.diff_desc" )
@@ -410,6 +466,17 @@ function Glide.RefreshTransmissionToolPanel()
     AddTuneSlider( "#tool.glide_transmission_editor.diff_lockup", "#tool.glide_transmission_editor.diff_lockup_desc", DIFF_TUNING_CVARS.lockup, 0, 1, 2 )
     AddTuneSlider( "#tool.glide_transmission_editor.diff_transfer", "#tool.glide_transmission_editor.diff_transfer_desc", DIFF_TUNING_CVARS.transfer, 0, 1, 2 )
     AddTuneSlider( "#tool.glide_transmission_editor.diff_preload", "#tool.glide_transmission_editor.diff_preload_desc", DIFF_TUNING_CVARS.preload, 0, Glide.MAX_DIFFERENTIAL_PRELOAD, 0 )
+
+    -- A dual clutch box is the only gearbox with a tune of its own, so these
+    -- sliders only show up once the car has one.
+    if currentType == Glide.TRANSMISSION_TYPE.DUAL_CLUTCH then
+        panel:Help( "#tool.glide_transmission_editor.dct_header" )
+        panel:Help( "#tool.glide_transmission_editor.dct_desc" )
+
+        AddTuneSlider( "#tool.glide_transmission_editor.dct_shift_time", "#tool.glide_transmission_editor.dct_shift_time_desc", DCT_TUNING_CVARS.shiftTime, Glide.MIN_DUAL_CLUTCH_SHIFT_TIME, Glide.MAX_DUAL_CLUTCH_SHIFT_TIME, 3 )
+        AddTuneSlider( "#tool.glide_transmission_editor.dct_torque_fill", "#tool.glide_transmission_editor.dct_torque_fill_desc", DCT_TUNING_CVARS.torqueFill, 0, 1, 2 )
+        AddTuneSlider( "#tool.glide_transmission_editor.dct_rev_match", "#tool.glide_transmission_editor.dct_rev_match_desc", DCT_TUNING_CVARS.revMatch, 0, 1, 2 )
+    end
 
     panel:Help( "#tool.glide_transmission_editor.launch_header" )
 

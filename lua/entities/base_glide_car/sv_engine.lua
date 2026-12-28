@@ -36,6 +36,11 @@ function ENT:EngineInit()
     self.isLaunchControlStaged = false
     self:SetIsLaunchControlStaged( false )
 
+    -- Dual clutch gearbox state (sv_dual_clutch.lua). Only cars whose
+    -- TransmissionType is DUAL_CLUTCH look at any of it.
+    self.isDualClutchShift = false
+    self:ResetDualClutch()
+
     self.frontBrake = 0
     self.rearBrake = 0
     self.availableFrontTorque = 0
@@ -213,6 +218,7 @@ function ENT:ResetGear( index, minGear, maxGear )
 
     self.switchCD = 0
     self.clutch = 1
+    self:ResetDualClutch()
     self:SetGear( index )
 end
 
@@ -231,6 +237,16 @@ function ENT:SwitchGear( index, cooldown )
     if self:GetGear() == index then return end
 
     index = Clamp( index, self.minGear, self.maxGear )
+
+    if self.isDualClutchShift then
+        -- The box decides how long its own swap takes: a gear that is already
+        -- meshed on the idle shaft is quick, one it has to find is not.
+        self.switchCD = self:DualClutchBeginShift( index )
+        self:SetGear( index )
+
+        return
+    end
+
     cooldown = cooldown or self.switchBaseDelay
 
     self.switchCD = cooldown * ( index == 1 and 0 or ( self:GetFastTransmission() and 0.5 or 1 ) )
@@ -361,6 +377,12 @@ end
 local inputThrottle, inputBrake, inputHandbrake
 
 function ENT:EngineClutch( dt, selfTbl )
+
+    if selfTbl.isDualClutchShift then
+        -- Two clutches, each with its own shaft. The box says where both of them
+        -- are this tick, and how far that leaves the engine off the drivetrain.
+        return self:DualClutchThink( dt, selfTbl )
+    end
 
     if selfTbl.inputManualShift then
 
@@ -595,6 +617,11 @@ function ENT:EngineThink( dt, selfTbl )
 
     if selfTbl.inputManualShift then
         selfTbl.clutch = clutch  -- use pedal directly
+    elseif selfTbl.isDualClutchShift and not amphibiousMode then
+        -- The box moved both of its clutches this tick already. Smoothing the
+        -- answer would smear the crossover the swap is made of, so the gear
+        -- change would land somewhere else entirely.
+        clutch = selfTbl.clutch
     else
         clutch = Approach( selfTbl.clutch, clutch, dt * ( ( gear < 2 and inputThrottle > 0.1 ) and 6 or 2 ) )
         selfTbl.clutch = clutch
@@ -615,6 +642,17 @@ function ENT:EngineThink( dt, selfTbl )
             local target = Max( 0, transmissionRPM )
             -- higher number = grabs harder, pulls revs down faster
             rpm = rpm + ( target - rpm ) * Clamp( engage * dt * 8, 0, 1 )
+
+        elseif self:IsDualClutchShifting() then
+            -- Mid-swap the flywheel is being held between two shaft speeds, and
+            -- the box says which one and how hard. Blending towards that instead
+            -- of the gear the box is standing in is what makes the revs walk
+            -- across a shift rather than snapping to it.
+            local coupling, target = self:GetDualClutchRevBlend()
+
+            if coupling > 0 then
+                rpm = rpm + ( target - rpm ) * Clamp( coupling * dt, 0, 1 )
+            end
         else
             rpm = ( rpm * clutch ) + ( Max( 0, transmissionRPM ) * ( 1 - clutch ) )
         end

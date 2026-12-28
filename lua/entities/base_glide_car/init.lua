@@ -6,6 +6,7 @@ DEFINE_BASECLASS( "base_glide" )
 include( "shared.lua" )
 include( "sv_engine.lua" )
 include( "sv_differential.lua" )
+include( "sv_dual_clutch.lua" )
 include( "sv_launch_control.lua" )
 
 duplicator.RegisterEntityClass( "base_glide_car", Glide.VehicleFactory, "Data" )
@@ -47,6 +48,7 @@ function ENT:OnPostInitialize()
     local launchTuning = self.LaunchControlDefaults
     local afterfire = self.Afterfire == true
     local afterfireIntensity = self.AfterfireDefaults and self.AfterfireDefaults.intensity
+    local dualClutchTuning = self.DualClutchDefaults
 
     if duplicated then
         differentialType = duplicated.differentialType or differentialType
@@ -55,6 +57,7 @@ function ENT:OnPostInitialize()
         launchTuning = duplicated.launch
         afterfire = duplicated.afterfire == true
         afterfireIntensity = duplicated.afterfireIntensity
+        dualClutchTuning = duplicated.dualClutch or dualClutchTuning
     end
 
     self:SetupDifferential( differentialType, differentialTuning )
@@ -63,6 +66,10 @@ function ENT:OnPostInitialize()
     -- tunable with the same tool
     self:SetupLaunchControl( launchControl, launchTuning )
     self:SetupAfterfire( afterfire, afterfireIntensity )
+
+    -- How hard this car's dual clutch box shifts, if it has one. The gearbox
+    -- type itself is a network variable and arrived on its own.
+    self:SetupDualClutch( dualClutchTuning )
 
     self:SetSteering( 0 )
     self:SetEngineRPM( 0 )
@@ -149,12 +156,13 @@ end
 function ENT:OnEntityCopyTableFinish( data )
     BaseClass.OnEntityCopyTableFinish( self, data )
 
-    -- The differential and launch control tunes are plain server side values
-    -- rather than network variables, so the duplicator has no idea they exist.
-    -- Write them out here, after the base class has trimmed the copy table, and
-    -- `ENT:OnDuplicated` hands them back to `ENT:OnPostInitialize`.
+    -- The differential, launch control and dual clutch tunes are plain server
+    -- side values rather than network variables, so the duplicator has no idea
+    -- they exist. Write them out here, after the base class has trimmed the copy
+    -- table, and `ENT:OnDuplicated` hands them back to `ENT:OnPostInitialize`.
     local differential = self:GetDifferentialTuning()
     local launch = self:GetLaunchControlTuning()
+    local dualClutch = self:GetDualClutchTuning()
 
     data["CarTuning"] = {
         differentialType = self:GetDifferentialType(),
@@ -170,7 +178,12 @@ function ENT:OnEntityCopyTableFinish( data )
             duration = launch.duration
         },
         afterfire = self:GetAfterfire(),
-        afterfireIntensity = self:GetAfterfireIntensity()
+        afterfireIntensity = self:GetAfterfireIntensity(),
+        dualClutch = {
+            shiftTime = dualClutch.shiftTime,
+            torqueFill = dualClutch.torqueFill,
+            revMatch = dualClutch.revMatch
+        }
     }
 end
 
@@ -297,6 +310,9 @@ function ENT:TurnOff()
     self.availableFrontTorque = 0
     self.availableRearTorque = 0
 
+    -- Whatever swap a dual clutch box was in the middle of is over now
+    self:ResetDualClutch()
+
     -- A launch that was being staged goes nowhere when the engine stops, and
     -- the driver deserves to get their HUD warning back
     self.launchStageTime = nil
@@ -330,8 +346,16 @@ end
 function ENT:UpdateTransmissionMode()
     local transmissionType = self:GetTransmissionType()
 
-    self.inputManualShift = transmissionType ~= Glide.TRANSMISSION_TYPE.AUTOMATIC
+    local isAutomatic = transmissionType == Glide.TRANSMISSION_TYPE.AUTOMATIC
+    local isDualClutch = transmissionType == Glide.TRANSMISSION_TYPE.DUAL_CLUTCH
+
+    self.inputManualShift = not isAutomatic and not isDualClutch
     self.inputSequentialShift = transmissionType == Glide.TRANSMISSION_TYPE.SEQUENTIAL
+
+    -- A dual clutch box shifts itself: no clutch pedal, no shift keys, the same
+    -- pedals the driver uses in an automatic. What it does with its two clutches
+    -- is sv_dual_clutch.lua's business.
+    self.isDualClutchShift = isDualClutch
 
     -- Gears that were grinding in the previous gearbox are not relevant now,
     -- and the gear the car was in may not exist in the new gearbox
@@ -841,8 +865,10 @@ function ENT:TriggerInput( name, value )
 
         if value > -2 then
             -- Wiremod shifts the car itself, unless it has a sequential
-            -- gearbox: those still only move one gate at a time.
-            if self:GetTransmissionType() == Glide.TRANSMISSION_TYPE.AUTOMATIC then
+            -- gearbox: those still only move one gate at a time. A box that
+            -- shifts itself - automatic or dual clutch - has to give that up
+            -- first, or its own shifting would fight the wire.
+            if Glide.ShiftsItself( self:GetTransmissionType() ) then
                 self:SetTransmissionType( Glide.TRANSMISSION_TYPE.MANUAL )
             end
 

@@ -26,10 +26,13 @@ ENT.IsAmphibious = false
 
 -- How this vehicle's gearbox works. Drivers cannot change this, they have to
 -- adapt to the car. See Glide.TRANSMISSION_TYPE:
---   AUTOMATIC  - the car shifts by itself, the brake key selects reverse gear
---   MANUAL     - H-pattern shifting, any gear can be selected, clutch required
---   SEQUENTIAL - one gate at a time (R - N - 1 - 2 - ...), clutch only needed
---                to go in or out of neutral/reverse
+--   AUTOMATIC    - the car shifts by itself, the brake key selects reverse gear
+--   MANUAL       - H-pattern shifting, any gear can be selected, clutch required
+--   SEQUENTIAL   - one gate at a time (R - N - 1 - 2 - ...), clutch only needed
+--                  to go in or out of neutral/reverse
+--   DUAL_CLUTCH  - shifts by itself like an automatic, but has a clutch per
+--                  shaft, so it swaps gears quickly and barely drops the torque
+--                  while it does. See Glide.DUAL_CLUTCH_DEFAULTS
 ENT.TransmissionType = Glide.TRANSMISSION_TYPE.AUTOMATIC
 
 -- How this vehicle's axles split their torque between the left and right
@@ -45,6 +48,12 @@ ENT.DifferentialType = Glide.DIFFERENTIAL_TYPE.OPEN
 -- from the values its type starts with. Leave out anything you don't want to
 -- change; the rest comes from Glide.DIFFERENTIAL_DEFAULTS.
 -- ENT.DifferentialDefaults = { lockup = 0.35, transfer = 0.45, preload = 300 }
+
+-- Optional. Only a car whose gearbox is a dual clutch box uses this one. Set it
+-- to spawn the car with a box tuned away from the values a box like that starts
+-- with; leave out anything you don't want to change, the rest comes from
+-- Glide.DUAL_CLUTCH_DEFAULTS.
+-- ENT.DualClutchDefaults = { shiftTime = 0.1, torqueFill = 0.9, revMatch = 0.9 }
 
 -- Does this vehicle have launch control? With it, holding the brake and the
 -- throttle at the same time from a standstill parks the car on its brakes with

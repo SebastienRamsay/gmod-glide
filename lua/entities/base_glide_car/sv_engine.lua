@@ -696,7 +696,12 @@ function ENT:EngineThink( dt, selfTbl )
         rpm = limiterRPM
 
         if gear ~= selfTbl.maxGear or selfTbl.groundedCount < selfTbl.wheelCount then
-            isRedlining = true
+            -- While a launch is staged the engine is held at its launch RPM, not
+            -- at the redline. At the top of the slider those are the same number,
+            -- and reporting it as a redline gave the driver the needle wobble, the
+            -- redline engine loop and a coming-off-the-redline exhaust pop on top
+            -- of the staging noise.
+            isRedlining = not selfTbl.isLaunchControlStaged
         end
     end
 

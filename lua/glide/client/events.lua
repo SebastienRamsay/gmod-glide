@@ -30,9 +30,11 @@ end
 local ACTION_FILTER = {
     ["countermeasures"] = true,
     ["landing_gear"] = true,
+    ["clutch"] = true,
     ["shift_up"] = true,
     ["shift_down"] = true,
-    ["shift_neutral"] = true
+    ["shift_neutral"] = true,
+    ["shift_reverse"] = true
 }
 
 local usedButtons = {}
